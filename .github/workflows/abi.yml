@@ -1,0 +1,30 @@
+name: Actor ABI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - {cc: gcc, cxx: g++}
+          - {cc: clang, cxx: clang++}
+    env:
+      CC: ${{ matrix.cc }}
+      CXX: ${{ matrix.cxx }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+          ctest --test-dir build --output-on-failure
+      - run: CFLAGS="-O1 -fsanitize=address,undefined -fno-sanitize-recover=all" sh tests/run.sh
+      - run: $CC -std=c17 -m32 -ffreestanding -Iinclude -c src/actor_abi.c
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y z3
+          result=$(z3 proofs/admission.smt2)
+          test "$result" = "$(printf 'unsat\nunsat')"
