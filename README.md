@@ -7,3 +7,82 @@ Shared C17 descriptors and compatibility checks for Atto actor images, hot upgra
 [Polyglot actors](https://github.com/atto-lang/atto-polyglot-actors) owns the foreign actor host.
 
 Pre-release. No backend certification or stable binary release yet.
+
+## Build and test
+
+Run `sh tests/run.sh` with C17 and C++17 compilers, or use CMake.
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+ctest --test-dir build --output-on-failure
+cmake --install build --prefix "$PWD/dist"
+```
+
+Link the static library and include `<atto/actor_abi.h>`. Only the tests require C++.
+For optional differential tests, pass the absolute checkout roots of
+atto-native-hotload.c and atto-polyglot-actors to tests/run.sh, in that order.
+Run `z3 proofs/admission.smt2` expecting two unsat results. These check the
+capability and byte-budget formulas only.
+
+## Candidate synchronous profile
+
+The native-endian 56-byte image mirrors LLVM and native hotload v1.
+The separate 152-byte manifest binds it to type, target, physical layout,
+capability bits, snapshot and reply schemas, and an artifact digest.
+Never read an old image as the larger manifest. Use a trusted loader to
+construct the latter after verifying actual bytes, dependencies, permissions
+and provenance. Registry IDs must resolve identically on both sides.
+The ten extension bits declare v1 requirements. They do not install services.
+A minimal core image uses zero fields, schemas, layout and protocols.
+Hotload requires 1–4096 fields, DATA and CONTROL. Task images are unsupported.
+
+1. Call `atto_actor_validate_v1` with the extensions actually supported by the host.
+2. Call `atto_actor_upgrade_v1` before freezing dispatch. Only OK admits the
+   same-layout path. MIGRATION_REQUIRED blocks direct publication. The host
+   must validate a separate migration, drain outstanding work, enforce leases
+   and atomically publish or abort under the deployment contract.
+3. For an already admitted durable image, call `atto_actor_check_proposal_v1`
+   with a broker-owned expected fence. Revision zero is allowed. Bind generation
+   to the exact image and request to the authenticated command. Decode and validate
+   payloads and effects separately. Recheck the fence atomically with the snapshot,
+   receipt, alarms and outbox commit before publishing success.
+
+All pointers refer to complete, readable native objects, immutable for the call.
+Views borrow host-validated storage and may be null only at zero length.
+The checks retain no pointers, allocate nothing and never dereference payloads.
+No raw struct is a network or storage encoding. No loader, dispatch, migration
+executor, database or distributed lease service is provided here.
+
+See [deployment](https://github.com/atto-lang/atto-spec/blob/main/architecture/actor-deployment-api-v1.md)
+and [durable turns](https://github.com/atto-lang/atto-spec/blob/main/language/actor-persistence-v1.md).
+
+## Negotiation and recovery tests
+
+Use atto_actor_negotiate_v1 before manifest admission. Each requested bit has a
+major and minimum minor version, indexed from bit zero. Core is required.
+Required and optional sets must be disjoint. Unsupported optional features and
+their unusable dependents drop out. Missing required features fail with an
+empty output. Pass the selected mask as the host ceiling during validation.
+Callers supply separate input and output objects.
+
+The recovery job pins five public source revisions in .github/workflows/abi.yml.
+With those checkouts, run the following commands on Linux with Node 24.24,
+C17, C++20, JDK 21 and Clang or x86-64 libLLVM 19.
+
+```sh
+d="$PWD/deps"
+sh tests/run.sh "$d/atto-native-hotload.c" "$d/atto-polyglot-actors"
+sh tests/counter/run.sh "$d/atto-source.js" "$d/atto-source.llvm" "$d/atto-source.java"
+```
+
+The first test compares native descriptors and exercises a live polyglot host
+through failed migration, rollback, retry and queued mail. The second runs a
+restricted compiled JS Counter guest in a single-actor SQLite WAL harness.
+The host stages a constant field, commits the image digest, epoch and snapshot,
+and checks durable proposals through a test-only C bridge. It kills processes
+during migration and on both sides of turn commit, then retries every request.
+The outbox records intent only. Java and LLVM compiler-generated codecs restore
+the recovered snapshot. LLVM separately executes the scalar transition without
+writing back. The test covers checkpoint interchange, with no distributed
+ownership transfer, general schema migration or power-loss guarantee.
