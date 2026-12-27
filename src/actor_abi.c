@@ -87,3 +87,30 @@ atto_abi_status atto_actor_check_proposal_v1(const atto_actor_manifest_v1 *m,
     }
     return ATTO_ABI_OK;
 }
+
+atto_abi_status atto_actor_negotiate_v1(const atto_actor_requirements_v1 *r,
+    const atto_actor_version_v1 host[ATTO_ACTOR_EXTENSION_COUNT_V1], uint32_t *selected)
+{
+    if (!selected) return ATTO_ABI_INVALID;
+    *selected = 0;
+    if (!r || !host || !(r->required & ATTO_ACTOR_CORE_V1) ||
+        (r->required & r->optional)) return ATTO_ABI_INVALID;
+    if (r->required & ~ATTO_ACTOR_KNOWN_V1) return ATTO_ABI_UNSUPPORTED;
+    uint32_t mask = 0;
+    for (unsigned i=0; i<ATTO_ACTOR_EXTENSION_COUNT_V1; ++i) {
+        const uint32_t bit = 1u << i;
+        if (!((r->required | r->optional) & bit)) continue;
+        const atto_actor_version_v1 want = r->version[i];
+        if (!want.major) return ATTO_ABI_INVALID;
+        if (want.major == host[i].major && want.minor <= host[i].minor) mask |= bit;
+    }
+    if (!(mask & ATTO_ACTOR_MESSAGE_V1))
+        mask &= ~(ATTO_ACTOR_PROXY_V1 | ATTO_ACTOR_DURABLE_V1 | ATTO_ACTOR_HOTLOAD_V1);
+    if (!(mask & ATTO_ACTOR_STATE_V1))
+        mask &= ~(ATTO_ACTOR_DURABLE_V1 | ATTO_ACTOR_HOTLOAD_V1);
+    if (!(mask & ATTO_ACTOR_SUPERVISION_V1)) mask &= ~ATTO_ACTOR_HOTLOAD_V1;
+    if (!(mask & ATTO_ACTOR_HOTLOAD_V1)) mask &= ~ATTO_ACTOR_MIGRATION_V1;
+    if ((mask & r->required) != r->required) return ATTO_ABI_UNSUPPORTED;
+    *selected = mask;
+    return ATTO_ABI_OK;
+}

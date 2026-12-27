@@ -56,3 +56,33 @@ executor, database or distributed lease service is provided here.
 
 See [deployment](https://github.com/atto-lang/atto-spec/blob/main/architecture/actor-deployment-api-v1.md)
 and [durable turns](https://github.com/atto-lang/atto-spec/blob/main/language/actor-persistence-v1.md).
+
+## Negotiation and recovery tests
+
+Use atto_actor_negotiate_v1 before manifest admission. Each requested bit has a
+major and minimum minor version, indexed from bit zero. Core is required.
+Required and optional sets must be disjoint. Unsupported optional features and
+their unusable dependents drop out. Missing required features fail with an
+empty output. Pass the selected mask as the host ceiling during validation.
+Callers supply separate input and output objects.
+
+The recovery job pins five public source revisions in .github/workflows/abi.yml.
+With those checkouts, run the following commands on Linux with Node 24.24,
+C17, C++20, JDK 21 and Clang or x86-64 libLLVM 19.
+
+```sh
+d="$PWD/deps"
+sh tests/run.sh "$d/atto-native-hotload.c" "$d/atto-polyglot-actors"
+sh tests/counter/run.sh "$d/atto-source.js" "$d/atto-source.llvm" "$d/atto-source.java"
+```
+
+The first test compares native descriptors and exercises a live polyglot host
+through failed migration, rollback, retry and queued mail. The second runs a
+restricted compiled JS Counter guest in a single-actor SQLite WAL harness.
+The host stages a constant field, commits the image digest, epoch and snapshot,
+and checks durable proposals through a test-only C bridge. It kills processes
+during migration and on both sides of turn commit, then retries every request.
+The outbox records intent only. Java and LLVM compiler-generated codecs restore
+the recovered snapshot. LLVM separately executes the scalar transition without
+writing back. The test covers checkpoint interchange, with no distributed
+ownership transfer, general schema migration or power-loss guarantee.

@@ -68,6 +68,19 @@ typedef struct {
 atto_abi_status atto_actor_check_proposal_v1(const atto_actor_manifest_v1 *active,
     const atto_actor_fence_v1 *expected, const atto_actor_proposal_v1 *proposal,
     uint32_t total_limit);
+
+/* Version selection is separate from the frozen image and manifest layouts.
+ * Array index = extension bit position. Zero major denotes unavailable. */
+#define ATTO_ACTOR_EXTENSION_COUNT_V1 10u
+typedef struct { uint16_t major, minor; } atto_actor_version_v1;
+typedef struct {
+    uint32_t required, optional;
+    atto_actor_version_v1 version[ATTO_ACTOR_EXTENSION_COUNT_V1];
+} atto_actor_requirements_v1;
+
+atto_abi_status atto_actor_negotiate_v1(const atto_actor_requirements_v1 *request,
+    const atto_actor_version_v1 host[ATTO_ACTOR_EXTENSION_COUNT_V1], uint32_t *selected);
+
 #ifdef __cplusplus
 }
 #endif

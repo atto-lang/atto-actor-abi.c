@@ -9,6 +9,20 @@
 
 int main(void)
 {
+    atto_actor_version_v1 host[10]={{1,2},{1,0},{1,0}};
+    atto_actor_requirements_v1 r={1, 2|4|128|2048, {{1,1},{1,1},{1,0}}};
+    r.version[7].major=1;
+    host[7].major=1;
+    uint32_t selected=99;
+    CHECK(atto_actor_negotiate_v1(&r,host,&selected)==0 && selected==5);
+    r.version[1].minor=0;
+    CHECK(atto_actor_negotiate_v1(&r,host,&selected)==0 && selected==135);
+    r.version[0].major=2;
+    CHECK(atto_actor_negotiate_v1(&r,host,&selected)==ATTO_ABI_UNSUPPORTED && !selected);
+    r.required |= 2048;
+    CHECK(atto_actor_negotiate_v1(&r,host,&selected)==ATTO_ABI_INVALID);
+    r.optional &= ~2048u;
+    CHECK(atto_actor_negotiate_v1(&r,host,&selected)==ATTO_ABI_UNSUPPORTED);
     atto_actor_manifest_v1 a = {
         1, sizeof a, HOST, 0, 1, 2, 3, 5, 7, 8, {1},
         {ATTO_ACTOR_IMAGE_MAGIC_V1,1,2,3,4,0,5}

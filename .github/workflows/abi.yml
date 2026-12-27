@@ -28,3 +28,71 @@ jobs:
           sudo apt-get install -y z3
           result=$(z3 proofs/admission.smt2)
           test "$result" = "$(printf 'unsat\nunsat')"
+  recovery:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.24.0'
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.java
+          ref: 915c145b6aca2bb3f920b7c722ec57ca52dac276
+          path: deps/atto-source.java
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /src/main/java/dev/oreslang/compiler/DurableScalarSourceV1.java
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.llvm
+          ref: bce9f15ce579dda76314bf139a49451d107430ba
+          path: deps/atto-source.llvm
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /src/main/cpp/oreslang/backend/DurableCounterV1Guest.hpp
+            /src/main/cpp/oreslang/backend/DurableScalarV1Guest.hpp
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.js
+          ref: 522f89fa9a1b7247d19c08d996f3adbb8ce1cf17
+          path: deps/atto-source.js
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /src/transpile-worker.mjs
+            /src/actor-memory-group.mjs
+            /src/actor-state-counter.mjs
+            /src/bang-keyword-separator.mjs
+            /src/core-future-ownership.mjs
+            /src/result-int-parse-compiler.mjs
+            /src/durable-scalar-codec-v1.mjs
+            /src/durable-counter-image.mjs
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-polyglot-actors
+          ref: 9e1934cb391fac35d384497580ac23ad2c2490d9
+          path: deps/atto-polyglot-actors
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /src/include/atto/actor.h
+            /src/actor.c
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-native-hotload.c
+          ref: cf9de2e9545f25a4966ca8e3bf635c729c483542
+          path: deps/atto-native-hotload.c
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /include/atto_image.h
+            /src/core/atto_image.c
+      - run: |
+          d="$PWD/deps"
+          sh tests/run.sh "$d/atto-native-hotload.c" "$d/atto-polyglot-actors"
+          sh tests/counter/run.sh "$d/atto-source.js" "$d/atto-source.llvm" "$d/atto-source.java"

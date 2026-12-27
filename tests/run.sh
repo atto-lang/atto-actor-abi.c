@@ -16,6 +16,8 @@ if [ "$#" -eq 2 ]; then
         "$1/src/core/atto_image.c" "$d/lib.o" -o "$d/interop"
     "$d/interop"
     echo "PASS host headers and 32 native upgrade comparisons"
+    $cc -std=c17 $flags -I"$2/src/include" tests/host.c "$2/src/actor.c" "$d/lib.o" -pthread -o "$d/host"
+    "$d/host"
 elif [ "$#" -ne 0 ]; then
     exit 2
 fi
