@@ -2,9 +2,18 @@
 
 Shared C17 descriptors and compatibility checks for Atto actor images, hot upgrades and durable turns.
 
-[Atto specification](https://github.com/atto-lang/atto-spec) defines language semantics.
-[Native hotload](https://github.com/atto-lang/atto-native-hotload.c) owns loading and generation lifetimes.
-[Polyglot actors](https://github.com/atto-lang/atto-polyglot-actors) owns the foreign actor host.
+[Atto specification](https://github.com/atto-lang/atto-spec) defines normative language semantics, including [actor extension negotiation v1](https://github.com/atto-lang/atto-spec/blob/main/language/actor-extension-negotiation-v1.md), [actor language-host ABI v1](https://github.com/atto-lang/atto-spec/blob/main/language/actor-language-host-abi-v1.md), and [polyglot actor guest contract v1](https://github.com/atto-lang/atto-spec/blob/main/architecture/polyglot-actor-guest-contract-v1.md).
+
+## Related foreign-actor and hotload repositories
+
+These repositories remain separate by layer and isolation boundary while sharing the extension model declared in `<atto/actor_abi.h>`:
+
+| Repository | Layer / ABI surface | Extension bit(s) | Role |
+| --- | --- | --- | --- |
+| **atto-actor-abi.c** (this repo) | Stateless C17 `<atto/actor_abi.h>` | `ATTO_ACTOR_CORE_V1` .. `CAPABILITY_V1` | 56-byte image prefix, 152-byte loader manifest, extension negotiation, same-layout vs migrated upgrade checks, and fenced durable-turn proposal checks |
+| [atto-polyglot-actors](https://github.com/atto-lang/atto-polyglot-actors) | In-process C11 host `<atto/actor.h>` + FFI bindings | `ATTO_ACTOR_POLYGLOT_V1` | Pull-based in-process foreign-actor runtime (`Offset32` copy-only heaps, turn isolation, wake tickets, `MIGRATE` rollback) for Python, Node.js, Ruby, Java, Rust, .NET, PHP, Erlang, and Go |
+| [atto-proxy-workers](https://github.com/atto-lang/atto-proxy-workers) | Out-of-process framed IPC + SDKs | `ATTO_ACTOR_PROXY_V1` | Cross-process actor worker protocol (`stdio`, `unix-socket`, `tcp`, `shared-memory`), fenced listener delivery, and worker SDKs (C++, Go, Java, Scala, Erlang, Rust) for OS-isolated foreign runtimes |
+| [atto-native-hotload.c](https://github.com/atto-lang/atto-native-hotload.c) | Native loader `<atto_image.h>` | `ATTO_ACTOR_HOTLOAD_V1`, `MIGRATION_V1` | Dynamic library loading, generation lifetimes, and suspended-frame lease tracking matching `atto_actor_image_v1` |
 
 Pre-release. No backend certification or stable binary release yet.
 
