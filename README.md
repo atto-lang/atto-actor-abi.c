@@ -75,7 +75,7 @@ their unusable dependents drop out. Missing required features fail with an
 empty output. Pass the selected mask as the host ceiling during validation.
 Callers supply separate input and output objects.
 
-The recovery job pins five public source revisions in .github/workflows/abi.yml.
+The recovery job pins six public source revisions in .github/workflows/abi.yml.
 With those checkouts, run the following commands on Linux with Node 24.24,
 C17, C++20, JDK 21 and Clang or x86-64 libLLVM 19.
 
@@ -92,6 +92,80 @@ The host stages a constant field, commits the image digest, epoch and snapshot,
 and checks durable proposals through a test-only C bridge. It kills processes
 during migration and on both sides of turn commit, then retries every request.
 The outbox records intent only. Java and LLVM compiler-generated codecs restore
-the recovered snapshot. LLVM separately executes the scalar transition without
-writing back. The test covers checkpoint interchange, with no distributed
-ownership transfer, general schema migration or power-loss guarantee.
+the recovered snapshot.
+
+The three-checkout test exercises a single-host ownership transfer through
+JS → LLVM → JS → JVM → JS. Each process must present its pinned generation,
+epoch and executable digest before accessing receipts or running a new turn.
+The broker checks the actual LLVM and JVM output against the generated JS
+reference. Both workers compose the generated count transition with a generated
+two-field codec, carrying the limit unchanged. A previously admitted proposal
+fails even before the revision advances. A native restart advances the epoch
+while retaining the generation. The transfer back to JS is killed on both
+sides of claim commit. Reusing the old JS artifact cannot revive its old owner.
+
+| Image | Committed requests |
+| --- | --- |
+| JS before and after schema upgrade | 1–200 |
+| Native LLVM including replay after death at 201 | 201–300 |
+| Returning JS | 301 |
+| JVM | 302–400 |
+| Returning JS after checking all 400 receipts | 401 |
+
+To exercise an additional trusted worker, set ATTO_NET_WORKER to the absolute
+path of the verified native binary produced by the .NET Counter test using
+ATTO_NET_WORKER_OUT. This adds a transfer to that worker at 402 and back to JS
+at 403. The harness checks bytes and behavior. It cannot attest that a supplied
+binary came from NativeAOT. Record compiler and artifact provenance separately.
+
+This is a single-host SQLite test with a trusted broker and fixed images.
+It does not certify distributed leases, delivery of outbox effects, arbitrary
+actor migration or power-loss behavior.
+
+## Scalar migration and lifecycle checks
+
+The Counter upgrade passes decoded state through `atto_actor_migrate_scalars_v1`
+before the new guest encodes its snapshot. A trusted loader must bind the field
+table to the correct manifest. Stable nonzero field IDs, distinct within each
+shape, determine where each value moves. Existing i64 or Boolean fields retain
+their value. A new field needs a typed constant. A removal, type change,
+unknown flag, invalid Boolean or protocol change fails before output is written.
+Reordering requires an updated logical schema ID. The profile permits up to
+256 fields and uses a fixed 512-byte index array. Input and output storage
+must be disjoint. The host still owns quiescence, commit and rollback.
+
+The lifecycle test explores a finite model of two request IDs, three epochs,
+one delayed proposal and atomic durable storage. It checks stale admission,
+receipt and outbox conservation and conflicting retries. Nine deliberately
+broken variants must fail. This is a safety check under the stated assumptions.
+
+## Optional Rust/Wasm round trip
+
+Pass the Rust checkout as the fourth argument to run the additional stage.
+
+```sh
+sh tests/counter/run.sh "$d/atto-source.js" "$d/atto-source.llvm" "$d/atto-source.java" "$d/atto-source.rs"
+```
+
+Use Cargo with the pinned public compiler revision from
+[atto-source.rs#566](https://github.com/atto-lang/atto-source.rs/pull/566).
+The compiler emits the single-count Wasm transition. The Node adapter checks
+its descriptor and the two-field checkpoint and preserves the second field.
+With the standard three-backend prefix, Wasm commits request 402 and the
+returning JS owner replays 402 and commits 403. If the separate external
+worker is enabled first, the Wasm round trip adds 404 and 405 instead.
+
+### Ledger recovery test
+
+The four-checkout run also exercises a single-host SQLite WAL ledger. Two
+processes submit each batch in opposite orders. The JS broker atomically
+commits debit and credit snapshots, a request-bound receipt and an outbox ID.
+Compiled JS counters and the Rust-emitted Wasm transition update integer
+totals. The broker owns transfer policy, storage and the second field.
+
+The test kills processes during migration, between debit and credit, before
+commit and after commit before reply. Replacement owners advance the epoch
+even when the code digest stays the same. A fresh process replays all 120
+receipts, checks all four accounts against their snapshots and verifies that
+40,000 minor units remain. This covers local recovery only. Network delivery,
+distributed consensus and external outbox consumption are outside this test.

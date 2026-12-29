@@ -28,16 +28,31 @@ int main(void)
     uint8_t frame[160];
     size_t len=fread(frame,1,sizeof frame,stdin);
     if (ferror(stdin)) return 1;
-    if (len==65 && frame[0]==0) {
+    if (len==81 && frame[0]==0) {
         atto_actor_manifest_v1 a=manifest(1,frame+1), b=manifest(2,frame+33);
-        return atto_actor_upgrade_v1(&a,&b,a.extensions)!=ATTO_ABI_MIGRATION_REQUIRED;
+        const atto_actor_field_v1 fields[]={
+            {1,ATTO_FIELD_I64_V1,0,0},
+            {2,ATTO_FIELD_I64_V1,ATTO_FIELD_CONSTANT_V1,word(frame+73)}
+        };
+        const atto_actor_shape_v1 from={a.image.state_schema_id,1,fields};
+        const atto_actor_shape_v1 to={b.image.state_schema_id,2,fields};
+        uint64_t count=word(frame+65), out[2];
+        if (atto_actor_migrate_scalars_v1(&a,&b,a.extensions,&from,&to,&count,1,out,2))
+            return 1;
+        uint8_t bytes[16];
+        for (unsigned i=0;i<16;i++) bytes[i]=(uint8_t)(out[i/8]>>(8*(i%8)));
+        return fwrite(bytes,1,16,stdout)!=16 || fflush(stdout)!=0;
     }
     /* generation, digest, expected and proposed epoch/revision/generation/request,
        ATTOST01 bytes, i64 reply */
-    if (len<1 || (frame[0]!=1 && frame[0]!=2)) return 1;
+    if (len<1 || (frame[0]<1 || frame[0]>10)) return 1;
     unsigned size=frame[0]==1 ? 36 : 45;
     if (len!=97+size+8) return 1;
-    atto_actor_manifest_v1 m=manifest(frame[0],frame+1);
+    atto_actor_manifest_v1 m=manifest(frame[0]==1 ? 1 : 2,frame+1);
+    if (frame[0]==3) m.target=2;
+    if (frame[0]==5) m.target=3;
+    if (frame[0]==7) m.target=4;
+    if (frame[0]==9) m.target=5;
     atto_actor_fence_v1 f={1,1,1,word(frame+33),word(frame+41),word(frame+49),word(frame+57)};
     const uint8_t *state=frame+97;
     atto_actor_proposal_v1 p={
