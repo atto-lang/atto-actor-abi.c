@@ -92,6 +92,15 @@ The host stages a constant field, commits the image digest, epoch and snapshot,
 and checks durable proposals through a test-only C bridge. It kills processes
 during migration and on both sides of turn commit, then retries every request.
 The outbox records intent only. Java and LLVM compiler-generated codecs restore
-the recovered snapshot. LLVM separately executes the scalar transition without
-writing back. The test covers checkpoint interchange, with no distributed
-ownership transfer, general schema migration or power-loss guarantee.
+the recovered snapshot. The full three-checkout run then transfers the right to commit from the JS
+image to a native LLVM worker. A separate broker process fences the old writer
+by advancing epoch and generation and installing the native executable digest.
+The native worker uses the emitted scalar codec and single-field transition,
+carrying the limit unchanged. The broker checks its result against the JS
+reference. A previously admitted proposal fails even before revision advances.
+A forced broker death after native commit exercises retry of request 201.
+Request 202 completes after restart with 202 matching receipts and outbox rows.
+
+This is a single-host SQLite test with a trusted broker and fixed images.
+It does not certify distributed leases, delivery of outbox effects, arbitrary
+actor migration or power-loss behavior.
