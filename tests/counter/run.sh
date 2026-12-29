@@ -18,9 +18,14 @@ else
 fi
 ${CC:-cc} -std=c17 "$src/restore.c" codec.o transition.o -o restore
 ./restore <snapshot
-java -m jdk.compiler/com.sun.tools.javac.Main -d . "$3/src/main/java/dev/oreslang/compiler/DurableScalarSourceV1.java" "$src/Emit.java"
+java -m jdk.compiler/com.sun.tools.javac.Main -sourcepath "$3/src/main/java" -d . "$src/Emit.java"
 java -cp . Emit
-java -m jdk.compiler/com.sun.tools.javac.Main -d . AttoDurableScalarV1.java "$src/Restore.java"
+java -m jdk.compiler/com.sun.tools.javac.Main -d . AttoDurableScalarV1.java AttoDurableCounterV1.java "$src/Restore.java" "$src/JavaTurn.java"
 java -cp . Restore <snapshot
+node "$src/verify-java.mjs"
 ${CC:-cc} -std=c17 -Wall -Wextra -Werror "$src/native-turn.c" codec.o transition.o -o native-turn
+if [ -n "${ATTO_NET_WORKER:-}" ]; then
+  test -x "$ATTO_NET_WORKER"
+  cp "$ATTO_NET_WORKER" "$d/net-turn"
+fi
 node "$src/wal.mjs" "$d" "$1" handoff

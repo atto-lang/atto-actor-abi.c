@@ -92,14 +92,30 @@ The host stages a constant field, commits the image digest, epoch and snapshot,
 and checks durable proposals through a test-only C bridge. It kills processes
 during migration and on both sides of turn commit, then retries every request.
 The outbox records intent only. Java and LLVM compiler-generated codecs restore
-the recovered snapshot. The full three-checkout run then transfers the right to commit from the JS
-image to a native LLVM worker. A separate broker process fences the old writer
-by advancing epoch and generation and installing the native executable digest.
-The native worker uses the emitted scalar codec and single-field transition,
-carrying the limit unchanged. The broker checks its result against the JS
-reference. A previously admitted proposal fails even before revision advances.
-A forced broker death after native commit exercises retry of request 201.
-Request 202 completes after restart with 202 matching receipts and outbox rows.
+the recovered snapshot. 
+The three-checkout test exercises a single-host ownership transfer through
+JS → LLVM → JS → JVM → JS. Each process must present its pinned generation,
+epoch and executable digest before accessing receipts or running a new turn.
+The broker checks the actual LLVM and JVM output against the generated JS
+reference. Both workers compose the generated count transition with a generated
+two-field codec, carrying the limit unchanged. A previously admitted proposal
+fails even before the revision advances. A native restart advances the epoch
+while retaining the generation. The transfer back to JS is killed on both
+sides of claim commit. Reusing the old JS artifact cannot revive its old owner.
+
+| Image | Committed requests |
+| --- | --- |
+| JS before and after schema upgrade | 1–200 |
+| Native LLVM including replay after death at 201 | 201–300 |
+| Returning JS | 301 |
+| JVM | 302–400 |
+| Returning JS after checking all 400 receipts | 401 |
+
+To exercise an additional trusted worker, set ATTO_NET_WORKER to the absolute
+path of the verified native binary produced by the .NET Counter test using
+ATTO_NET_WORKER_OUT. This adds a transfer to that worker at 402 and back to JS
+at 403. The harness checks bytes and behavior. It cannot attest that a supplied
+binary came from NativeAOT. Record compiler and artifact provenance separately.
 
 This is a single-host SQLite test with a trusted broker and fixed images.
 It does not certify distributed leases, delivery of outbox effects, arbitrary
