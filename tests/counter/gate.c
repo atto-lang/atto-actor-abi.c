@@ -34,10 +34,11 @@ int main(void)
     }
     /* generation, digest, expected and proposed epoch/revision/generation/request,
        ATTOST01 bytes, i64 reply */
-    if (len<1 || (frame[0]!=1 && frame[0]!=2)) return 1;
+    if (len<1 || (frame[0]<1 || frame[0]>3)) return 1;
     unsigned size=frame[0]==1 ? 36 : 45;
     if (len!=97+size+8) return 1;
-    atto_actor_manifest_v1 m=manifest(frame[0],frame+1);
+    atto_actor_manifest_v1 m=manifest(frame[0]==1 ? 1 : 2,frame+1);
+    if (frame[0]==3) m.target=2;
     atto_actor_fence_v1 f={1,1,1,word(frame+33),word(frame+41),word(frame+49),word(frame+57)};
     const uint8_t *state=frame+97;
     atto_actor_proposal_v1 p={
