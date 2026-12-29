@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
 import { pathToFileURL, fileURLToPath } from 'node:url';
@@ -52,6 +52,12 @@ function state(){
   assert.deepEqual(Buffer.from(s.digest),image.digest);
   return {...s,guest:image.guest,values:image.guest.atto_decode_state_v1(s.snap)};
 }
+function publish(s,next,id,delta,value) {
+    const update=db.prepare('UPDATE state SET snap=?,rev=rev+1 WHERE id=1 AND epoch=? AND rev=? AND gen=? AND digest=?');
+    assert.equal(update.run(next,s.epoch,s.rev,s.gen,s.digest).changes,1,'stale publication');
+    db.prepare('INSERT INTO receipts VALUES(?,?,?)').run(id,delta,value);
+    db.prepare('INSERT INTO outbox VALUES(?,?)').run(id,value);
+}
 function turn(id,delta=1,fail='',override={}) {
   const result=tx(()=>{
     const seen=db.prepare('SELECT * FROM receipts WHERE id=?').get(id);
@@ -61,17 +67,98 @@ function turn(id,delta=1,fail='',override={}) {
     const [value]=s.guest.atto_decode_state_v1(next);
     const fence=x=>[x.epoch,x.rev,x.gen,id].map(word);
     gate(Buffer.of(s.gen),s.digest,...fence(s),...fence({...s,...override}),next,word(value));
-    const update=db.prepare('UPDATE state SET snap=?,rev=rev+1 WHERE id=1 AND epoch=? AND rev=? AND gen=? AND digest=?');
-    assert.equal(update.run(next,s.epoch,s.rev,s.gen,s.digest).changes,1);
-    db.prepare('INSERT INTO receipts VALUES(?,?,?)').run(id,delta,value);
-    db.prepare('INSERT INTO outbox VALUES(?,?)').run(id,value);
+    publish(s,next,id,delta,value);
     if(fail==='before') crash();
     return Number(value);
   });
   if(fail==='after') crash();
   return result;
 }
-if(phase==='first') {
+if (phase.startsWith('native-')) {
+  const path=dir+'/native-turn';
+  const digest=createHash('sha256').update(readFileSync(path)).digest();
+  const codec=images[2].guest;
+  function run(snapshot,delta) {
+    const r=spawnSync(path,[],{input:Buffer.concat([snapshot,word(delta)])});
+    if(r.error) throw r.error;
+    assert.equal(r.signal,null);
+    assert.equal(r.status,0,'native worker rejection');
+    return new Uint8Array(r.stdout);
+  }
+  images[3]={digest,guest:{
+    atto_decode_state_v1:codec.atto_decode_state_v1,
+    apply_counter(snapshot,delta) {
+      assert(delta>0n);
+      const next=run(snapshot,delta);
+      // Differential oracle only. Persist the actual native output.
+      assert.deepEqual(next,codec.apply_counter(snapshot,delta));
+      return next;
+    }
+  }};
+  if(phase==='native-claim') {
+    const prior=state();
+    assert.equal(prior.gen,2);
+    assert.equal(prior.epoch,2);
+    const broken=prior.snap.slice();
+    broken[20]^=1;
+    assert.throws(()=>run(broken,0),/native worker rejection/);
+    assert.deepEqual(run(prior.snap,0),prior.snap);
+    tx(()=>{
+      const claim=db.prepare('UPDATE state SET gen=3, epoch=epoch+1, digest=? WHERE id=1 AND gen=? AND epoch=? AND rev=? AND digest=? AND snap=?');
+      assert.equal(claim.run(digest,prior.gen,prior.epoch,prior.rev,prior.digest,prior.snap).changes,1);
+    });
+  } else if(phase==='native-commit') {
+    assert.equal(state().gen,3);
+    assert.equal(state().epoch,3);
+    assert.equal(state().rev,200);
+    turn(201,1,'after');
+  } else {
+    assert.equal(phase,'native-replay');
+    assert.equal(state().rev,201);
+    for(let i=1;i<=201;i++) assert.equal(turn(i),i);
+    assert.throws(()=>turn(201,2),/conflicting retry/);
+    assert.equal(turn(202),202);
+    assert.deepEqual(state().values,[202n,1000n]);
+  }
+} else if(phase==='handoff') {
+  function child(step,signal=null) {
+    const r=spawnSync(process.execPath,[fileURLToPath(import.meta.url),dir,root,step],{encoding:'utf8'});
+    if(r.error) throw r.error;
+    assert.equal(r.signal,signal,r.stderr);
+    assert.equal(r.status,signal?null:0,r.stderr);
+  }
+  const prior=state();
+  const pending=prior.guest.apply_counter(prior.snap,7n);
+  const fence=[prior.epoch,prior.rev,prior.gen,203].map(word);
+  gate(Buffer.of(2),prior.digest,...fence,...fence,pending,word(207));
+  child('native-claim');
+  const current=db.prepare('SELECT * FROM state').get();
+  assert.equal(current.rev,prior.rev);
+  assert.deepEqual(current.snap,prior.snap);
+  const expected=[current.epoch,current.rev,current.gen,203].map(word);
+  assert.throws(()=>gate(Buffer.of(3),current.digest,...expected,...fence,pending,word(207)),/ABI admission/);
+  // Reuse the same publication statement as a normal turn. Even an
+  // already-admitted old proposal must fail before revision changes.
+  const stale=(candidate=prior)=>tx(()=>publish(candidate,pending,203,7,207n));
+  for (const key of ['epoch','gen','digest','rev']) {
+    const bad={...current,[key]:key==='rev'?prior.rev-1:prior[key]};
+    assert.throws(()=>stale(bad),/stale publication/);
+  }
+  assert.throws(stale,/stale publication/);
+  child('native-commit','SIGKILL');
+  assert.throws(stale,/stale publication/);
+  child('native-replay');
+  const end=db.prepare('SELECT * FROM state').get();
+  assert.deepEqual([end.epoch,end.gen,end.rev],[3,3,202]);
+  assert.deepEqual(prior.guest.atto_decode_state_v1(end.snap),[202n,1000n]);
+  for(const table of ['receipts','outbox']) {
+    const rows=db.prepare('SELECT id FROM '+table+' ORDER BY id').all();
+    assert.deepEqual(rows.map(x=>x.id),Array.from({length:202},(_,i)=>i+1));
+  }
+  assert.equal(db.prepare('SELECT count(*) AS n FROM receipts JOIN outbox USING(id) WHERE id=reply AND reply=value AND delta=1').get().n,202);
+  assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
+  console.log('PASS JS to LLVM, stale publication blocked before and after commit, native crash/replay, 202 receipts');
+} else if(phase==='first') {
   db.exec(`CREATE TABLE state(id INTEGER PRIMARY KEY CHECK(id=1),epoch INTEGER,rev INTEGER,gen INTEGER,digest BLOB,snap BLOB) STRICT;
     CREATE TABLE receipts(id INTEGER PRIMARY KEY,delta INTEGER,reply INTEGER) STRICT;
     CREATE TABLE outbox(id INTEGER PRIMARY KEY,value INTEGER) STRICT;`);
