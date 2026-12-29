@@ -22,3 +22,5 @@ java -m jdk.compiler/com.sun.tools.javac.Main -d . "$3/src/main/java/dev/oreslan
 java -cp . Emit
 java -m jdk.compiler/com.sun.tools.javac.Main -d . AttoDurableScalarV1.java "$src/Restore.java"
 java -cp . Restore <snapshot
+${CC:-cc} -std=c17 -Wall -Wextra -Werror "$src/native-turn.c" codec.o transition.o -o native-turn
+node "$src/wal.mjs" "$d" "$1" handoff
