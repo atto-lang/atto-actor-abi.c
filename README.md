@@ -154,3 +154,18 @@ its descriptor and the two-field checkpoint and preserves the second field.
 With the standard three-backend prefix, Wasm commits request 402 and the
 returning JS owner replays 402 and commits 403. If the separate external
 worker is enabled first, the Wasm round trip adds 404 and 405 instead.
+
+### Ledger recovery test
+
+The four-checkout run also exercises a single-host SQLite WAL ledger. Two
+processes submit each batch in opposite orders. The JS broker atomically
+commits debit and credit snapshots, a request-bound receipt and an outbox ID.
+Compiled JS counters and the Rust-emitted Wasm transition update integer
+totals. The broker owns transfer policy, storage and the second field.
+
+The test kills processes during migration, between debit and credit, before
+commit and after commit before reply. Replacement owners advance the epoch
+even when the code digest stays the same. A fresh process replays all 120
+receipts, checks all four accounts against their snapshots and verifies that
+40,000 minor units remain. This covers local recovery only. Network delivery,
+distributed consensus and external outbox consumption are outside this test.

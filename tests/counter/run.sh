@@ -33,6 +33,7 @@ if [ "$#" = 4 ]; then
   "$d/rust/debug/attoc" --durable-counter-actor-v1 "$src/Counter.atto" -o "$d/counter.wasm"
   cp "$src/wasm-turn.mjs" "$d/"
   node "$src/verify-wasm.mjs"
+  node "$src/ledger.mjs" "$d" "$1"
   node "$src/wal.mjs" "$d" "$1" handoff wasm
 else
   node "$src/wal.mjs" "$d" "$1" handoff
