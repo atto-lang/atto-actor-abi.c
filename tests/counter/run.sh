@@ -6,7 +6,7 @@ trap 'rm -rf "$d"' EXIT
 ${CC:-cc} -std=c17 -O2 -Wall -Wextra -Werror -pedantic -Iinclude tests/counter/gate.c src/actor_abi.c -o "$d/gate"
 node tests/counter/wal.mjs "$d" "${1:?absolute path to atto-source.js}"
 if [ "$#" = 1 ]; then exit 0; fi
-[ "$#" = 3 ] || exit 2
+[ "$#" = 3 ] || [ "$#" = 4 ] || exit 2
 src=$PWD/tests/counter
 cd "$d"
 ${CXX:-c++} -std=c++20 -I"$2/src/main/cpp/oreslang/backend" "$src/emit.cpp" -o emit
@@ -28,4 +28,12 @@ if [ -n "${ATTO_NET_WORKER:-}" ]; then
   test -x "$ATTO_NET_WORKER"
   cp "$ATTO_NET_WORKER" "$d/net-turn"
 fi
-node "$src/wal.mjs" "$d" "$1" handoff
+if [ "$#" = 4 ]; then
+  cargo build --manifest-path "$4/Cargo.toml" --offline --locked --bin attoc --target-dir "$d/rust"
+  "$d/rust/debug/attoc" --durable-counter-actor-v1 "$src/Counter.atto" -o "$d/counter.wasm"
+  cp "$src/wasm-turn.mjs" "$d/"
+  node "$src/verify-wasm.mjs"
+  node "$src/wal.mjs" "$d" "$1" handoff wasm
+else
+  node "$src/wal.mjs" "$d" "$1" handoff
+fi

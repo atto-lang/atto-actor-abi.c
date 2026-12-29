@@ -5,7 +5,7 @@ import { pathToFileURL, fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 
-const [dir,root,phase] = process.argv.slice(2);
+const [dir,root,phase,profile] = process.argv.slice(2);
 const {compile_durable_counter_image:compile} =
   await import(pathToFileURL(root+'/src/durable-counter-image.mjs'));
 const images=[null];
@@ -25,6 +25,7 @@ function gate(...parts) {
   if(r.error) throw r.error;
   assert.equal(r.signal,null);
   assert.equal(r.status,0,'ABI admission');
+  return r.stdout;
 }
 function crash(){process.kill(process.pid,'SIGKILL');}
 if (!phase) {
@@ -123,7 +124,7 @@ function claim(prior,target,abort=false) {
   });
 }
 function child(step,signal=null) {
-  const r=spawnSync(process.execPath,[fileURLToPath(import.meta.url),dir,root,step],{encoding:'utf8',timeout:180000});
+  const r=spawnSync(process.execPath,[fileURLToPath(import.meta.url),dir,root,step,profile??'default'],{encoding:'utf8',timeout:180000});
   if(r.error) throw r.error;
   assert.equal(r.signal,signal,r.stderr);
   assert.equal(r.status,signal?null:0,r.stderr);
@@ -140,6 +141,12 @@ if (phase==='handoff' || phase.startsWith('owner-')) {
     images[7]=worker(dir+'/net-turn',[],['net-turn']);
     images[8]=images[2];
   }
+  const wasm=profile==='wasm';
+  if(wasm) {
+    images[9]=worker(process.execPath,[dir+'/wasm-turn.mjs',dir+'/counter.wasm'],
+      ['wasm-turn.mjs','counter.wasm']);
+    images[10]=images[2];
+  }
   const activation=(gen,epoch)=>({gen,epoch,digest:images[gen].digest});
   const initial=activation(2,2);
   const native=activation(3,3);
@@ -149,7 +156,21 @@ if (phase==='handoff' || phase.startsWith('owner-')) {
   const final=activation(6,7);
   const net=extra && activation(7,8);
   const home=extra && activation(8,9);
-  if(phase==='owner-claim') {
+  const last=extra?home:final;
+  const wasmOwner=wasm && activation(9,last.epoch+1);
+  const jsAgain=wasm && activation(10,last.epoch+2);
+  const start=extra?403:401;
+  if(phase==='owner-wasm') {
+    assert(wasm);
+    claim(owned(last),9);
+    assert.equal(turn(start,1,'',{},wasmOwner),start);
+    assert.equal(turn(start+1,1,'',{},wasmOwner),start+1);
+  } else if(phase==='owner-wasm-return') {
+    assert(wasm);
+    claim(owned(wasmOwner),10);
+    assert.equal(turn(start+1,1,'',{},jsAgain),start+1);
+    assert.equal(turn(start+2,1,'',{},jsAgain),start+2);
+  } else if(phase==='owner-claim') {
     claim(owned(initial),3);
   } else if(phase==='owner-commit') {
     assert.equal(owned(native).rev,200);
@@ -158,6 +179,7 @@ if (phase==='handoff' || phase.startsWith('owner-')) {
     const prior=owned(native);
     assert.equal(prior.rev,201);
     claim(prior,3);
+    assert.throws(()=>turn(201,1,'',{},native),/stale owner/);
     assert.throws(()=>turn(staleID,1,'',{},native),/stale owner/);
     for(let i=1;i<=201;i++) assert.equal(turn(i,1,'',{},restarted),i);
     assert.throws(()=>turn(201,2,'',{},restarted),/conflicting retry/);
@@ -222,8 +244,14 @@ if (phase==='handoff' || phase.startsWith('owner-')) {
       child('owner-home');
       assert.throws(()=>turn(staleID,1,'',{},net),/stale owner/);
     }
-    const total=extra?403:401;
-    const end=owned(extra?home:final);
+    if(wasm) {
+      child('owner-wasm');
+      assert.throws(()=>turn(start,1,'',{},last),/stale owner/);
+      child('owner-wasm-return');
+      assert.throws(()=>turn(start+1,1,'',{},wasmOwner),/stale owner/);
+    }
+    const total=start+(wasm?2:0);
+    const end=owned(wasm?jsAgain:last);
     assert.equal(end.rev,total);
     assert.deepEqual(end.values,[BigInt(total),1000n]);
     for(const table of ['receipts','outbox']) {
@@ -232,7 +260,7 @@ if (phase==='handoff' || phase.startsWith('owner-')) {
     }
     assert.equal(db.prepare('SELECT count(*) AS n FROM receipts JOIN outbox USING(id) WHERE id=reply AND reply=value AND delta=1').get().n,total);
     assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
-    console.log('PASS JS → LLVM → JS → JVM → JS, fenced restart and two claim crashes;',total,'commits',extra?'(external worker enabled)':'');
+    console.log('PASS JS → LLVM → JS → JVM → JS, fenced restart and two claim crashes;',total,'commits',extra?'(external worker enabled)':'',wasm?'(Rust/Wasm round trip)':'');
   }
 } else {
   const gen=phase==='first'?1:2;
@@ -250,10 +278,11 @@ if (phase==='handoff' || phase.startsWith('owner-')) {
       assert.equal(s.gen,1);
       assert.deepEqual(s.values,[100n]);
       const b=images[2];
-      gate(Buffer.of(0),s.digest,b.digest);
       assert.throws(()=>b.guest.atto_decode_state_v1(s.snap));
       const defaults=b.guest.atto_decode_state_v1(b.guest.atto_initial_state_v1());
-      const next=b.guest.atto_encode_state_v1(s.values[0],defaults[1]);
+      const result=gate(Buffer.of(0),s.digest,b.digest,word(s.values[0]),word(defaults[1]));
+      assert.equal(result.length,16);
+      const next=b.guest.atto_encode_state_v1(result.readBigInt64LE(0),result.readBigInt64LE(8));
       assert.deepEqual(b.guest.atto_decode_state_v1(next),[100n,1000n]);
       assert.equal(db.prepare('UPDATE state SET epoch=2,gen=2,digest=?,snap=? WHERE id=1 AND gen=1 AND rev=100 AND epoch=1').run(b.digest,next).changes,1);
       if(phase==='during-upgrade') crash();

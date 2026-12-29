@@ -126,7 +126,19 @@ jobs:
           sparse-checkout: |
             /include/atto_image.h
             /src/core/atto_image.c
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.rs
+          ref: 56a800ae26c26638c660c1777bf42e934e8ba55c
+          path: deps/atto-source.rs
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /Cargo.toml
+            /Cargo.lock
+            /src/
+            /stdlib/
       - run: |
           d="$PWD/deps"
           sh tests/run.sh "$d/atto-native-hotload.c" "$d/atto-polyglot-actors"
-          sh tests/counter/run.sh "$d/atto-source.js" "$d/atto-source.llvm" "$d/atto-source.java"
+          sh tests/counter/run.sh "$d/atto-source.js" "$d/atto-source.llvm" "$d/atto-source.java" "$d/atto-source.rs"

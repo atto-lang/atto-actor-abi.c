@@ -114,3 +114,57 @@ atto_abi_status atto_actor_negotiate_v1(const atto_actor_requirements_v1 *r,
     *selected = mask;
     return ATTO_ABI_OK;
 }
+
+static int valid_shape(const atto_actor_shape_v1 *shape, const atto_actor_image_v1 *image)
+{
+    if (!shape->fields || shape->count != image->field_count ||
+        shape->schema != image->state_schema_id) return 0;
+    for (uint32_t i=0; i<shape->count; ++i) {
+        const atto_actor_field_v1 *f = &shape->fields[i];
+        if (!f->id || (f->kind != ATTO_FIELD_I64_V1 && f->kind != ATTO_FIELD_BOOL_V1) ||
+            (f->flags & ~ATTO_FIELD_CONSTANT_V1) || (!f->flags && f->initial) ||
+            (f->kind == ATTO_FIELD_BOOL_V1 && f->initial > 1)) return 0;
+        for (uint32_t j=0; j<i; ++j)
+            if (f->id == shape->fields[j].id) return 0;
+    }
+    return 1;
+}
+
+atto_abi_status atto_actor_migrate_scalars_v1(
+    const atto_actor_manifest_v1 *a, const atto_actor_manifest_v1 *b,
+    uint32_t host, const atto_actor_shape_v1 *from, const atto_actor_shape_v1 *to,
+    const uint64_t *values, uint32_t length, uint64_t *output, uint32_t capacity)
+{
+    atto_abi_status status=atto_actor_upgrade_v1(a,b,host);
+    if (status == ATTO_ABI_OK) return ATTO_ABI_INCOMPATIBLE;
+    if (status != ATTO_ABI_MIGRATION_REQUIRED) return status;
+    if (!from || !to || !values || !output || length != from->count)
+        return ATTO_ABI_INVALID;
+    if (from->count > ATTO_SCALAR_LIMIT_V1 || to->count > ATTO_SCALAR_LIMIT_V1 ||
+        capacity < to->count) return ATTO_ABI_LIMIT;
+    if (!valid_shape(from,&a->image) || !valid_shape(to,&b->image))
+        return ATTO_ABI_INVALID;
+
+    /* Only slot numbers live in scratch. Validate the whole plan first. */
+    uint16_t source[ATTO_SCALAR_LIMIT_V1];
+    uint32_t carried=0;
+    for (uint32_t i=0; i<to->count; ++i) {
+        const atto_actor_field_v1 *dest=&to->fields[i];
+        uint32_t j=0;
+        while (j<from->count && from->fields[j].id != dest->id) ++j;
+        if (from->schema == to->schema && (j!=i || j==from->count))
+            return ATTO_ABI_INCOMPATIBLE;
+        if (j==from->count) {
+            if (!(dest->flags & ATTO_FIELD_CONSTANT_V1)) return ATTO_ABI_INCOMPATIBLE;
+        } else {
+            if (from->fields[j].kind != dest->kind) return ATTO_ABI_INCOMPATIBLE;
+            if (dest->kind == ATTO_FIELD_BOOL_V1 && values[j]>1) return ATTO_ABI_INVALID;
+            ++carried;
+        }
+        source[i]=(uint16_t)j;
+    }
+    if (carried != from->count) return ATTO_ABI_INCOMPATIBLE;
+    for (uint32_t i=0; i<to->count; ++i)
+        output[i]=source[i]==from->count ? to->fields[i].initial : values[source[i]];
+    return ATTO_ABI_OK;
+}

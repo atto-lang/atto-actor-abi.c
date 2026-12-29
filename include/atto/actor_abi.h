@@ -48,6 +48,33 @@ atto_abi_status atto_actor_upgrade_v1(const atto_actor_manifest_v1 *active,
                                      const atto_actor_manifest_v1 *next,
                                      uint32_t host_extensions);
 
+/* Registry-bound scalar fields. Values are i64 bit patterns or 0/1.
+ * Bind in manifest order. An existing ID always carries its old value. */
+#define ATTO_FIELD_I64_V1 1u
+#define ATTO_FIELD_BOOL_V1 2u
+#define ATTO_FIELD_CONSTANT_V1 1u
+#define ATTO_SCALAR_LIMIT_V1 256u
+typedef struct {
+    uint64_t id;
+    uint32_t kind, flags;
+    uint64_t initial;
+} atto_actor_field_v1;
+
+typedef struct {
+    uint64_t schema;
+    uint32_t count;
+    const atto_actor_field_v1 *fields;
+} atto_actor_shape_v1;
+
+/* Trusted decoded objects. The caller provides count readable fields in
+ * each shape and disjoint unpublished output storage. Failure writes nothing.
+ * Does not grant publication authority or update generation leases. */
+atto_abi_status atto_actor_migrate_scalars_v1(
+    const atto_actor_manifest_v1 *active, const atto_actor_manifest_v1 *next,
+    uint32_t host_extensions, const atto_actor_shape_v1 *from,
+    const atto_actor_shape_v1 *to, const uint64_t *values, uint32_t length,
+    uint64_t *output, uint32_t capacity);
+
 /* The broker supplies the authoritative expected fence from its transaction.
  * request identifies one command, including tenant-scoped payload binding. */
 typedef struct {
