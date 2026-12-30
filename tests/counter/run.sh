@@ -37,6 +37,7 @@ fi
 if [ "$#" = 4 ]; then
   cargo build --manifest-path "$4/Cargo.toml" --offline --locked --bin attoc --target-dir "$d/rust"
   "$d/rust/debug/attoc" --durable-counter-actor-v1 "$src/Counter.atto" -o "$d/counter.wasm"
+  "$d/rust/debug/attoc" --durable-scalar-v1 "$src/Ledger.atto" -o "$d/ledger.wasm"
   cp "$src/wasm-turn.mjs" "$d/"
   node "$src/verify-wasm.mjs"
   node "$src/ledger.mjs" "$d" "$1"

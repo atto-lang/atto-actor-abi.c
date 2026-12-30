@@ -1,0 +1,16 @@
+// Single-ledger fixture. Each balance fits in 16 bits.
+// Return the new debit-side balance in the high word and credit-side
+// balance in the low word. Negative results reject the entire transfer.
+fnc durable_transition(int sender, int recipient, int amount) -> int {
+    if (sender < 0 || sender > 40000 || recipient < 0 || recipient > 40000) {
+        return -1;
+    } fi
+    if (sender + recipient > 40000 || amount <= 0) {
+        return -1;
+    } fi
+    if (amount > sender) {
+        return -2;
+    } fi
+    return (sender - amount) * 65536 + (recipient + amount);
+}
+pub fnc main() -> int { return 0; }

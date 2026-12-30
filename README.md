@@ -161,7 +161,20 @@ The four-checkout run also exercises a single-host SQLite WAL ledger. Two
 processes submit each batch in opposite orders. The JS broker atomically
 commits debit and credit snapshots, a request-bound receipt and an outbox ID.
 Compiled JS counters and the Rust-emitted Wasm transition update integer
-totals. The broker owns transfer policy, storage and the second field.
+totals. The Rust compiler builds Ledger.atto as a separate scalar Wasm
+guest. It checks the two balances, rejects overdrafts and returns the two
+new balances packed into 16-bit fields. This encoding is specific to the
+40,000-unit fixture. The broker checks both results against independently
+computed snapshots before writing either one. It owns command identity,
+storage, atomic commit and the second counter field.
+
+Every owner binds the transfer module digest alongside the counter image.
+A child with a different valid module and an unchanged epoch must fail both
+a receipt replay and a new command. The boundary suite exercises 120,513
+inputs. The Z3 model in proofs/ledger.smt2 checks conservation and replay
+under atomic publication and shows a counterexample for a torn debit.
+It models integer arithmetic and the commit rule, without proving generated
+code or distributed consensus.
 
 The test kills processes during migration, between debit and credit, before
 commit and after commit before reply. Replacement owners advance the epoch
