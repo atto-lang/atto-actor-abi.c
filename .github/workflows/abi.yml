@@ -3,6 +3,16 @@ on: [push, pull_request]
 permissions:
   contents: read
 jobs:
+  counter-inventory:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.24.0'
+      - run: node --test tests/counter/coverage.test.mjs
   test:
     runs-on: ubuntu-latest
     strategy:
@@ -180,6 +190,8 @@ jobs:
           ref: ed9aaafc22b6d36e0fb4f732ad6a703029cd86a0
           path: deps/atto-source.cranelift
           persist-credentials: false
+      - name: Check seven compiler revisions
+        run: ATTO_COUNTER_DEPS="$PWD/deps" node --test tests/counter/coverage.test.mjs
       - name: Build Forge and Cranelift native emitters
         run: |
           set -euo pipefail

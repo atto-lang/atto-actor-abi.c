@@ -237,6 +237,18 @@ storage and transaction logic.
 | compcert, gcc, haskell, lean, mlir, ocaml, qbe, zig | Scaffold repositories. Unsupported compilation is not a passing actor test. |
 | mini | Actors excluded by the Mini target contract. |
 
+[compilers.json](tests/counter/compilers.json) records the inventory and
+required revisions. Run `node --test tests/counter/coverage.test.mjs` to
+check it against the workflow. Set `ATTO_COUNTER_DEPS` to the directory
+containing the seven Git checkouts to check their HEADs as well.
+
+The frame test emits JSON after validating every result, including the
+intermediate checkpoint for each directed pair. The `all` profile requires
+455 frame results and 49 pairs. With four source paths and
+`ATTO_FORGE_ONLY=1`, the `wasm` profile exercises JS, LLVM, Java, Forge
+and rs (325 results and 25 pairs). This narrower run leaves .NET and
+Cranelift pending. Frame coverage and WAL recovery are separate checks.
+
 The rs compiler emits Wasm here. The independent rust compiler and wasmtime
 runtime require separate evidence. The former atto-source.wasm repository
 now resolves to atto-runtime.wasm.

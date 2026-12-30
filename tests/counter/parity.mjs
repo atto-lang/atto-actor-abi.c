@@ -1,4 +1,5 @@
 // One independent binary oracle for every worker. No fallback on a missing worker.
+import {coverage} from './coverage.mjs';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
@@ -50,14 +51,16 @@ function external(command,...args){
   };
 }
 const workers=new Map([['js',javascript],['forge',external('./forge-turn')]]);
-assert(['native','jvm','all','forge'].includes(profile));
-if(profile!=='forge')workers.set('cranelift',external('./cl-turn'));
+assert(['native','jvm','all','forge','wasm'].includes(profile));
+if(profile!=='forge' && profile!=='wasm')workers.set('cranelift',external('./cl-turn'));
 if(profile!=='native') {
   workers.set('llvm',external('./native-turn'));
   workers.set('java',external('java','-cp','.','JavaTurn'));
 }
 if(profile==='all'){
   workers.set('net',external('./net-turn'));
+}
+if(profile==='all'||profile==='wasm'){
   workers.set('rs',external(process.execPath,'wasm-turn.mjs','counter.wasm'));
 }
 const min=-(1n<<63n), max=(1n<<63n)-1n, cap=1000000000n;
@@ -72,16 +75,21 @@ const frame=Buffer.concat([snapshot(200n,1000n),word(1n)]);
 for(let i=0;i<45;i++){const b=Buffer.from(frame);b[i]^=1;cases.push([b,null]);}
 for(const i of [0,8,9,17,19,28]){const b=Buffer.from(frame);b[i]^=1;cases.push([checksum(b),null]);}
 cases.push([frame.subarray(0,52),null],[Buffer.concat([frame,Buffer.of(0)]),null]);
+const frames={},pairs=[];
 for(const [name,turn] of workers){
   for(const [i,[input,want]] of cases.entries()){
     const got=turn(Buffer.from(input));
     assert.deepEqual(got,want,name+' case '+i);
+    frames[name]=(frames[name]??0)+1;
   }
   console.log('PASS '+name+' '+cases.length+' shared frames');
 }
 for(const [from,produce] of workers)for(const [to,consume] of workers){
   const state=produce(Buffer.concat([snapshot(99n,-42n),word(1n)]));
+  assert.deepEqual(state,snapshot(100n,-42n),from+' produced an invalid checkpoint');
   const next=consume(Buffer.concat([state,word(7n)]));
   assert.deepEqual(next,snapshot(107n,-42n),from+' -> '+to);
+  pairs.push(from+'->'+to);
 }
+console.log(JSON.stringify(coverage(profile,frames,pairs)));
 console.log('PASS '+workers.size**2+' ordered checkpoint pairs');

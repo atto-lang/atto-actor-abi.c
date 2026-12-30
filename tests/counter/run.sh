@@ -53,7 +53,7 @@ if [ "${ATTO_NATIVE_PAIR:-}" = 1 ] || [ "${ATTO_FORGE_ONLY:-}" = 1 ]; then
     fi
   else
     sh "$src/build-native.sh" "$FORGE_SCALAR"
-    node "$src/parity.mjs" "$1" forge
+    if [ "$#" = 3 ]; then node "$src/parity.mjs" "$1" forge; fi
   fi
 fi
 if [ "$#" = 4 ]; then
@@ -64,6 +64,8 @@ if [ "$#" = 4 ]; then
   node "$src/verify-wasm.mjs"
   if [ "${ATTO_REQUIRE_SEVEN_GUESTS:-}" = 1 ]; then
     node "$src/parity.mjs" "$1" all
+  elif [ "${ATTO_FORGE_ONLY:-}" = 1 ] && [ "${ATTO_NATIVE_PAIR:-}" != 1 ]; then
+    node "$src/parity.mjs" "$1" wasm
   fi
   node "$src/theatre.mjs" "$d" model
   node "$src/ledger.mjs" "$d" "$1"
