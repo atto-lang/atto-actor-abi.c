@@ -209,3 +209,26 @@ It sets `ATTO_REQUIRE_FIVE_GUESTS=1` and `ATTO_NET_WORKER` for the
 four-checkout command above. This configuration requires the JS, LLVM,
 JVM, NativeAOT and Rust/Wasm turns and checks all 405 receipts and outbox
 entries. The shorter local commands remain available without that flag.
+
+### Delayed worker replies during a ledger handoff
+
+The ledger fixture runs compiled Atto transfer policy in separate processes
+over loopback TCP. It uses the [Proxy Workers draft v1 framing](https://github.com/atto-lang/atto-proxy-workers/blob/main/protocol/specification/v1.md)
+and [envelope](https://github.com/atto-lang/atto-proxy-workers/blob/main/protocol/schemas/envelope-v1.json).
+Each connection handles one request after a version handshake and checks
+a per-worker token passed over parent IPC and the expected module digest.
+The actor generation carries the activation epoch for this single actor.
+Transport request IDs and durable transfer IDs are independent.
+
+The broker releases its database lock while a worker computes. It checks
+ownership before receipt lookup and verifies the starting ledger revision
+before a new commit. Receipt count is a revision only because this fixture
+retains every receipt and creates exactly one for each committed transfer.
+
+The test holds an epoch-5 reply until epoch 6 commits the same request,
+then rejects the old reply. It also rejects a delayed proposal for disjoint
+accounts after another transfer advances the ledger, catches an incorrect
+credit, and kills a worker before reply. An explicit retry succeeds once.
+One SQLite database remains the authority. The fixture assumes trusted
+local processes and does not exercise Theatre placement, replicated
+storage, authenticated remote transport or cross-machine partitions.

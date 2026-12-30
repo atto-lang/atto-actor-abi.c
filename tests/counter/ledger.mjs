@@ -115,7 +115,19 @@ function command(id) {
   const from=(id*7)%4;
   return [id,from,(from+1+(id%3))%4,1+((id*13)%97)];
 }
-function transfer(epoch,request,fault='') {
+function revision() {
+  // Append-only receipts, exactly one per committed transfer in this fixture.
+  return get('SELECT count(*) AS n FROM receipt').n;
+}
+function prepare(epoch,id) {
+  return tx(()=>{
+    const g=owned(epoch);
+    const [_,from,to,amount]=command(id);
+    const read=key=>Number(balance(g,get('SELECT * FROM account WHERE id=?',key)));
+    return {epoch,revision:revision(),id,from,to,amount,sender:read(from),recipient:read(to)};
+  });
+}
+function transfer(epoch,request,fault='',proposal=null) {
   const reply=tx(()=>{
     const g=owned(epoch);
     const [id,from,to,amount]=request;
@@ -129,7 +141,12 @@ function transfer(epoch,request,fault='') {
     const src=get('SELECT * FROM account WHERE id=?',from);
     const dst=get('SELECT * FROM account WHERE id=?',to);
     const delta=BigInt(amount);
-    const result=decide(balance(g,src),balance(g,dst),delta);
+    if(proposal) {
+      assert.equal(proposal.epoch,epoch);
+      assert.deepEqual([proposal.id,proposal.from,proposal.to,proposal.amount],request);
+      assert.equal(proposal.revision,revision(),'stale revision');
+    }
+    const result=proposal?proposal.result:decide(balance(g,src),balance(g,dst),delta);
     assert(result!==-2n,'insufficient balance');
     assert(result>=0n,'invalid ledger state or amount');
     const remaining=result>>16n;
@@ -138,7 +155,7 @@ function transfer(epoch,request,fault='') {
     const credit=add(epoch,g,dst.credit,delta);
     // Independently produced counter snapshots must agree before either write.
     assert.equal(balance(g,{...src,debit}),remaining);
-    assert.equal(balance(g,{...dst,credit}),received);
+    assert.equal(balance(g,{...dst,credit}),received,'credit mismatch');
     assert.equal(run('UPDATE account SET debit=? WHERE id=?',debit,from).changes,1);
     if(fault==='debit') crash();
     assert.equal(run('UPDATE account SET credit=? WHERE id=?',credit,to).changes,1);
@@ -248,7 +265,33 @@ else {
   child('changed-policy',5);
   await race(5);
   verify(5,80);
-  child('handoff',5);
+  const {withProposal,checkFrames}=await import('./proxy.mjs');
+  await checkFrames();
+  const commit=p=>transfer(p.epoch,command(p.id),'',p);
+  // Let epoch 5 compute before the route changes. Epoch 6 must be able
+  // to publish while the old process is still waiting on its reply.
+  const old=await withProposal(dir,policyBytes,prepare(5,81),async()=>{
+    child('handoff',5);
+    // ID 86 touches accounts 2 and 1, disjoint from ID 81 (3 and 0).
+    const delayed=await withProposal(dir,policyBytes,prepare(6,86),async()=>{
+      const fresh=await withProposal(dir,policyBytes,prepare(6,81),async()=>{});
+      assert.throws(()=>commit({...fresh,result:fresh.result+1n}),/credit mismatch/);
+      assert.equal(revision(),80);
+      assert.equal(commit(fresh).id,81);
+    });
+    assert.throws(()=>commit(delayed),/stale revision/);
+    assert.equal(revision(),81);
+  });
+  assert.throws(()=>commit(old),/stale owner/);
+  assert.throws(()=>transfer(5,command(82)),/stale owner/);
+  await assert.rejects(withProposal(dir,policyBytes,prepare(6,82),async()=>'kill'),
+    /worker disconnected/);
+  verify(6,81);
+  const retry=await withProposal(dir,policyBytes,prepare(6,82),async()=>{});
+  assert.equal(commit(retry).id,82);
+  assert.deepEqual(commit(retry),transfer(6,command(82)));
+  verify(6,82);
+  console.log('PASS Proxy v1 loopback: delayed owner, stale revision, mismatched proposal, SIGKILL and replay');
   assert.throws(()=>transfer(5,command(41)),/stale owner/);
   assert.throws(()=>transfer(6,[41,0,1,999]),/conflicting retry/);
   assert.throws(()=>transfer(6,[121,0,1,100000]),/insufficient balance/);
