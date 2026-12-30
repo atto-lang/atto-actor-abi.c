@@ -251,6 +251,10 @@ if (phase==='handoff' || phase.startsWith('owner-')) {
       assert.throws(()=>turn(start+1,1,'',{},wasmOwner),/stale owner/);
     }
     const total=start+(wasm?2:0);
+    if(process.env.ATTO_REQUIRE_FIVE_GUESTS==='1') {
+      assert(extra && wasm,'both NativeAOT and Wasm are required');
+      assert.equal(total,405);
+    }
     const end=owned(wasm?jsAgain:last);
     assert.equal(end.rev,total);
     assert.deepEqual(end.values,[BigInt(total),1000n]);

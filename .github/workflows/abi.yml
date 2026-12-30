@@ -29,7 +29,8 @@ jobs:
           result=$(z3 proofs/admission.smt2)
           test "$result" = "$(printf 'unsat\nunsat')"
   recovery:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -138,7 +139,37 @@ jobs:
             /Cargo.lock
             /src/
             /stdlib/
-      - run: |
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.net
+          ref: 7aac5efd68396d70a57a2dcf880a3c408bf36dd5
+          path: deps/atto-source.net
+          persist-credentials: false
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build and validate the NativeAOT guest
+        working-directory: deps/atto-source.net
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 7aac5efd68396d70a57a2dcf880a3c408bf36dd5
+          test -z "$(git status --porcelain)"
+          sudo apt-get update -qq
+          sudo apt-get install -y clang zlib1g-dev binutils
+          dotnet publish compiler/Ores.Net.Compiler/Ores.Net.Compiler.csproj -c Release -r linux-x64 -o "$RUNNER_TEMP/net-compiler" -warnaserror
+          export ATTO_NET_COMPILER="$RUNNER_TEMP/net-compiler/oresnet"
+          mkdir "$RUNNER_TEMP/net-guest"
+          export ATTO_NET_WORKER_OUT="$RUNNER_TEMP/net-guest/net-turn"
+          bash verification/assert-linux-native-release.sh "$ATTO_NET_COMPILER"
+          node verification/durable_counter_worker_nativeaot.mjs
+          test -x "$ATTO_NET_WORKER_OUT"
+          bash verification/assert-linux-native-release.sh "$ATTO_NET_WORKER_OUT"
+      - name: Exercise all five guest implementations
+        run: |
+          set -euo pipefail
+          export ATTO_NET_WORKER="$RUNNER_TEMP/net-guest/net-turn"
+          export ATTO_REQUIRE_FIVE_GUESTS=1
+          test -x "$ATTO_NET_WORKER"
           d="$PWD/deps"
           sh tests/run.sh "$d/atto-native-hotload.c" "$d/atto-polyglot-actors"
           sh tests/counter/run.sh "$d/atto-source.js" "$d/atto-source.llvm" "$d/atto-source.java" "$d/atto-source.rs"

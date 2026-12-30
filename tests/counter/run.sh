@@ -1,6 +1,12 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/../.."
+if [ "${ATTO_REQUIRE_FIVE_GUESTS:-}" = 1 ]; then
+  [ "$#" = 4 ] && [ -f "${ATTO_NET_WORKER:-}" ] && [ -x "$ATTO_NET_WORKER" ] || {
+    echo "Five guests require four checkouts and an executable ATTO_NET_WORKER" >&2
+    exit 2
+  }
+fi
 d=$(mktemp -d)
 trap 'rm -rf "$d"' EXIT
 ${CC:-cc} -std=c17 -O2 -Wall -Wextra -Werror -pedantic -Iinclude tests/counter/gate.c src/actor_abi.c -o "$d/gate"
