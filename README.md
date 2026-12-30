@@ -206,7 +206,12 @@ Cranelift. Set `ATTO_REQUIRE_SEVEN_GUESTS=1` for the four-checkout command,
 with absolute paths to `ATTO_NET_WORKER`, `FORGE_SCALAR` and
 `ATTO_CRANELIFT_COMPILER`. For the three-checkout command, use
 `ATTO_NATIVE_PAIR=1` and the two native compiler paths to add just Forge
-and Cranelift to JS, LLVM and JVM. The original shorter profiles remain
+and Cranelift to JS, LLVM and JVM. For a four-compiler run with Forge as
+the only additional native guest, set `ATTO_FORGE_ONLY=1` and
+`FORGE_SCALAR` with three checkouts. That profile checks 16 ordered pairs,
+kills the Forge owner after commit 402 and returns to JS for replay and
+commit 403. Requiring seven guests always enables the Cranelift worker.
+The original shorter profiles remain
 available. The workflow pins are in .github/workflows/abi.yml.
 
 Each additional native compiler emits a Counter.atto transition and a

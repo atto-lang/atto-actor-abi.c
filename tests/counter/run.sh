@@ -5,10 +5,12 @@ if [ "${ATTO_REQUIRE_SEVEN_GUESTS:-}" = 1 ]; then
   export ATTO_REQUIRE_FIVE_GUESTS=1
   export ATTO_NATIVE_PAIR=1
 fi
-if [ "${ATTO_NATIVE_PAIR:-}" = 1 ]; then
+if [ "${ATTO_NATIVE_PAIR:-}" = 1 ] || [ "${ATTO_FORGE_ONLY:-}" = 1 ]; then
   [ "$#" = 3 ] || [ "$#" = 4 ] || exit 2
   test -x "${FORGE_SCALAR:?absolute Forge compiler path}"
-  test -x "${ATTO_CRANELIFT_COMPILER:?absolute Cranelift compiler path}"
+  if [ "${ATTO_NATIVE_PAIR:-}" = 1 ]; then
+    test -x "${ATTO_CRANELIFT_COMPILER:?absolute Cranelift compiler path}"
+  fi
 fi
 if [ "${ATTO_REQUIRE_FIVE_GUESTS:-}" = 1 ]; then
   [ "$#" = 4 ] && [ -f "${ATTO_NET_WORKER:-}" ] && [ -x "$ATTO_NET_WORKER" ] || {
@@ -43,10 +45,15 @@ if [ -n "${ATTO_NET_WORKER:-}" ]; then
   test -x "$ATTO_NET_WORKER"
   cp "$ATTO_NET_WORKER" "$d/net-turn"
 fi
-if [ "${ATTO_NATIVE_PAIR:-}" = 1 ]; then
-  sh "$src/build-native.sh" "$FORGE_SCALAR" "$ATTO_CRANELIFT_COMPILER"
-  if [ "${ATTO_REQUIRE_SEVEN_GUESTS:-}" != 1 ]; then
-    node "$src/parity.mjs" "$1" jvm
+if [ "${ATTO_NATIVE_PAIR:-}" = 1 ] || [ "${ATTO_FORGE_ONLY:-}" = 1 ]; then
+  if [ "${ATTO_NATIVE_PAIR:-}" = 1 ]; then
+    sh "$src/build-native.sh" "$FORGE_SCALAR" "$ATTO_CRANELIFT_COMPILER"
+    if [ "${ATTO_REQUIRE_SEVEN_GUESTS:-}" != 1 ]; then
+      node "$src/parity.mjs" "$1" jvm
+    fi
+  else
+    sh "$src/build-native.sh" "$FORGE_SCALAR"
+    node "$src/parity.mjs" "$1" forge
   fi
 fi
 if [ "$#" = 4 ]; then

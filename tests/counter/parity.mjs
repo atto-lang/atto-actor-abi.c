@@ -49,8 +49,9 @@ function external(command,...args){
     return null;
   };
 }
-const workers=new Map([['js',javascript],['forge',external('./forge-turn')],['cranelift',external('./cl-turn')]]);
-assert(['native','jvm','all'].includes(profile));
+const workers=new Map([['js',javascript],['forge',external('./forge-turn')]]);
+assert(['native','jvm','all','forge'].includes(profile));
+if(profile!=='forge')workers.set('cranelift',external('./cl-turn'));
 if(profile!=='native') {
   workers.set('llvm',external('./native-turn'));
   workers.set('java',external('java','-cp','.','JavaTurn'));
