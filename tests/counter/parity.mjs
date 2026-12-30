@@ -1,15 +1,13 @@
+import {inputs} from './adapter.mjs';
 // One independent binary oracle for every worker. No fallback on a missing worker.
 import {coverage} from './coverage.mjs';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {readFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 
 const [root,profile]=process.argv.slice(2);
 const {compile_durable_counter_image}=await import(pathToFileURL(root+'/src/durable-counter-image.mjs'));
-const source=readFileSync(new URL('Counter.atto',import.meta.url),'utf8')
-  .replace('receive(', 'state limit: int = 1000; receive(');
-const image=compile_durable_counter_image(source);
+const image=compile_durable_counter_image(inputs.upgraded);
 const js=await import('data:text/javascript;base64,'+Buffer.from(image.module_source).toString('base64'));
 const word=n=>{const b=Buffer.alloc(8);b.writeBigInt64LE(n);return b;};
 function checksum(b) {
@@ -91,5 +89,5 @@ for(const [from,produce] of workers)for(const [to,consume] of workers){
   assert.deepEqual(next,snapshot(107n,-42n),from+' -> '+to);
   pairs.push(from+'->'+to);
 }
-console.log(JSON.stringify(coverage(profile,frames,pairs)));
+console.log(JSON.stringify({...coverage(profile,frames,pairs),source:'scalar-adapter',fullGuestAOT:'NOT_EXECUTED'}));
 console.log('PASS '+workers.size**2+' ordered checkpoint pairs');

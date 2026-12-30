@@ -1,3 +1,4 @@
+import {inputs} from './adapter.mjs';
 // Single-host broker test. Each account has monotonically increasing credit
 // and debit totals (integer minor units). The store serializes publication.
 import assert from 'node:assert/strict';
@@ -41,11 +42,8 @@ function checkPolicy() {
   console.log('PASS Atto ledger policy: 120513 boundary and extreme cases');
 }
 const images=[null];
-for(const extra of ['', 'state limit: int = 1000;']) {
-  const c=compile(`define durable actor Counter as
-    state count: int = 0; ${extra}
-    receive(ActorMail<int> mail) -> void { self.count = self.count + mail.value; }
-  end`);
+for(const source of [inputs.transition,inputs.upgraded]) {
+  const c=compile(source);
   const guest=await import('data:text/javascript;base64,'+Buffer.from(c.module_source).toString('base64'));
   images.push({guest,digest:hash(hash(c.module_source),hash(policyBytes))});
 }

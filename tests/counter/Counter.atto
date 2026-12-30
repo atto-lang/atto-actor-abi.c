@@ -1,6 +1,8 @@
 define durable actor Counter as
-    state count: int = 0;
-    receive(ActorMail<int> mail) -> void {
-        self.count = self.count + mail.value;
-    }
+  state {
+    let int count: 0;
+  }
+  receive(ActorMail<int> mail): void using state.write {
+    self.handle_state(critical-write |s| -> { s.count += mail.value; });
+  }
 end

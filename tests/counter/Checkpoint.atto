@@ -1,4 +1,6 @@
 define durable actor Counter as
-    state count: int = 0;
-    state limit: int = 1000;
+  state {
+    let int count: 0;
+    let int limit: 1000;
+  }
 end

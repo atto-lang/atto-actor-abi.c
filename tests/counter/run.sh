@@ -26,6 +26,7 @@ if [ "$#" = 1 ]; then exit 0; fi
 [ "$#" = 3 ] || [ "$#" = 4 ] || exit 2
 src=$PWD/tests/counter
 cd "$d"
+node "$src/adapter.mjs"
 ${CXX:-c++} -std=c++20 -I"$2/src/main/cpp/oreslang/backend" "$src/emit.cpp" -o emit
 ./emit
 if command -v clang >/dev/null; then
@@ -58,7 +59,7 @@ if [ "${ATTO_NATIVE_PAIR:-}" = 1 ] || [ "${ATTO_FORGE_ONLY:-}" = 1 ]; then
 fi
 if [ "$#" = 4 ]; then
   cargo build --manifest-path "$4/Cargo.toml" --offline --locked --bin attoc --target-dir "$d/rust"
-  "$d/rust/debug/attoc" --durable-counter-actor-v1 "$src/Counter.atto" -o "$d/counter.wasm"
+  "$d/rust/debug/attoc" --durable-counter-actor-v1 "$PWD/scalar-counter.atto" -o "$d/counter.wasm"
   "$d/rust/debug/attoc" --durable-scalar-v1 "$src/Ledger.atto" -o "$d/ledger.wasm"
   cp "$src/wasm-turn.mjs" "$d/"
   node "$src/verify-wasm.mjs"

@@ -12,7 +12,36 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24.24.0'
-      - run: node --test tests/counter/coverage.test.mjs
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-spec
+          ref: a37ca67490aa21c9ea5ccad0811dcfed49fb30c8
+          path: contracts/atto-spec
+          persist-credentials: false
+          sparse-checkout: |
+            language
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-platform-conformance
+          ref: 6b01dac72960acd2431a21ccf738a595c20fff77
+          path: contracts/atto-platform-conformance
+          persist-credentials: false
+          sparse-checkout: |
+            contracts
+            fixtures/actor-attached-state-v1
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-common-source
+          ref: 62e56dff9f4d93e5fc30b145763f19939f8624b7
+          path: contracts/atto-common-source
+          persist-credentials: false
+          sparse-checkout: |
+            contracts
+            src
+            stdlib
+      - run: node --test tests/counter/coverage.test.mjs tests/counter/adapter.test.mjs
+        env:
+          ATTO_CONTRACTS: ${{ github.workspace }}/contracts
   test:
     runs-on: ubuntu-latest
     strategy:
@@ -32,6 +61,10 @@ jobs:
           cmake --build build
           ctest --test-dir build --output-on-failure
       - run: CFLAGS="-O1 -fsanitize=address,undefined -fno-sanitize-recover=all" sh tests/run.sh
+      - run: |
+          $CC -O2 -std=c17 -ffreestanding -fno-stack-protector -Iinclude -c src/actor_abi.c -o abi-core.o
+          nm -u abi-core.o > undefined.txt
+          test ! -s undefined.txt
       - run: $CC -std=c17 -m32 -ffreestanding -Iinclude -c src/actor_abi.c
       - run: |
           sudo apt-get update -qq

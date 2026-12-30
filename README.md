@@ -214,8 +214,8 @@ commit 403. Requiring seven guests always enables the Cranelift worker.
 The original shorter profiles remain
 available. The workflow pins are in .github/workflows/abi.yml.
 
-Each additional native compiler emits a Counter.atto transition and a
-Checkpoint.atto codec. The same C driver links against each compiler's
+Each additional native compiler emits a transition and codec from the
+adapted Counter and Checkpoint inputs. The same C driver links against each compiler's
 output. The parity test compares all workers to independently encoded
 ATTOST01 frames, including invalid field tags and schema IDs with valid
 checksums. It checks 65 cases per worker and every ordered producer/consumer
@@ -227,6 +227,36 @@ and commits 407. JS replays 407 and commits 408. Checks cover stale
 activations, the second field, all receipts and all outbox entries.
 This is a test of the restricted Counter profile. Hosts still supply the
 storage and transaction logic.
+
+### Source contract and library layers
+
+The guarded Counter uses runtime-managed durability, inline mutable state,
+an explicit write effect and one synchronous critical-write callback.
+The two-field checkpoint adds an initialized limit. The target syntax follows
+[actor persistence](https://github.com/atto-lang/atto-spec/blob/a37ca67490aa21c9ea5ccad0811dcfed49fb30c8/language/actor-persistence-v1.md)
+and [guarded actor state](https://github.com/atto-lang/atto-spec/blob/a37ca67490aa21c9ea5ccad0811dcfed49fb30c8/language/actor-attached-state-and-lifecycle-v1.md).
+The [platform registry](https://github.com/atto-lang/atto-platform-conformance/blob/6b01dac72960acd2431a21ccf738a595c20fff77/contracts/actor-attached-state-v1.json)
+also requires direct field access, mutation under a read guard, escaping
+state and suspension inside a guard to fail compilation.
+
+The pinned scalar emitters still expect older input. Only the two exact
+fixtures pass [the test adapter](tests/counter/adapter.mjs). It supplies
+private scalar inputs to JS, LLVM, Java, Forge, Cranelift and Rust/Wasm.
+The .NET worker is supplied separately. The broker serializes the turn.
+Frame tests exercise checkpoint interchange and arithmetic. Direct
+guarded-source acceptance, negative compiler diagnostics, actor scheduling
+and full guest AOT remain unverified. The Node and JVM harnesses cannot
+certify the platform's JIT-disabled deployment requirement.
+
+CI runs the pinned [shared library audit](https://github.com/atto-lang/atto-common-source/blob/62e56dff9f4d93e5fc30b145763f19939f8624b7/docs/FREESTANDING_LIBRARY_LAYERS.md)
+and checks the pure ledger policy against core restrictions. Actor declarations
+belong to the actor platform and are excluded from all three library layers. Core permits no
+allocator or OS dependency. Alloc requires an explicit allocator and
+cannot depend on std. Hosted storage, process control and transport stay
+in the harness and require target capabilities in a std implementation.
+The C object check rejects undefined symbols on the CI host. These checks
+provide structural evidence only. They do not establish adoption of shared
+modules by a compiler or freestanding guest linkage.
 
 ### Scope across atto-source.* repositories
 

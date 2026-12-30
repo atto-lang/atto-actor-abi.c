@@ -1,3 +1,4 @@
+import {inputs} from './adapter.mjs';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
@@ -9,12 +10,8 @@ const [dir,root,phase,profile] = process.argv.slice(2);
 const {compile_durable_counter_image:compile} =
   await import(pathToFileURL(root+'/src/durable-counter-image.mjs'));
 const images=[null];
-for (const extra of ['', 'state limit: int = 1000;']) {
-  const c=compile(`define durable actor Counter as
-    state count: int = 0;
-    ${extra}
-    receive(ActorMail<int> mail) -> void { self.count = self.count + mail.value; }
-  end`);
+for(const source of [inputs.transition,inputs.upgraded]) {
+  const c=compile(source);
   const digest=createHash('sha256').update(c.module_source).digest();
   const guest=await import('data:text/javascript;base64,'+Buffer.from(c.module_source).toString('base64'));
   images.push({digest,guest});
