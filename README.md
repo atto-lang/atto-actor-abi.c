@@ -199,16 +199,42 @@ The fixture assumes one trusted ledger with globally unique transfer IDs
 within that ledger. It exercises at-least-once delivery and idempotent
 local effects on one host. It does not implement Proxy routing or consensus.
 
-### Required five-guest recovery in CI
+### Seven-guest recovery and checkpoint interoperability
 
-The recovery job builds the .NET NativeAOT compiler and worker from
-[atto-source.net#1283](https://github.com/atto-lang/atto-source.net/pull/1283)
-and pins the merged Rust compiler from
-[atto-source.rs#566](https://github.com/atto-lang/atto-source.rs/pull/566).
-It sets `ATTO_REQUIRE_FIVE_GUESTS=1` and `ATTO_NET_WORKER` for the
-four-checkout command above. This configuration requires the JS, LLVM,
-JVM, NativeAOT and Rust/Wasm turns and checks all 405 receipts and outbox
-entries. The shorter local commands remain available without that flag.
+The recovery job pins JS, LLVM, JVM, .NET NativeAOT, Rust/Wasm, Forge and
+Cranelift. Set `ATTO_REQUIRE_SEVEN_GUESTS=1` for the four-checkout command,
+with absolute paths to `ATTO_NET_WORKER`, `FORGE_SCALAR` and
+`ATTO_CRANELIFT_COMPILER`. For the three-checkout command, use
+`ATTO_NATIVE_PAIR=1` and the two native compiler paths to add just Forge
+and Cranelift to JS, LLVM and JVM. The original shorter profiles remain
+available. The workflow pins are in .github/workflows/abi.yml.
+
+Each additional native compiler emits a Counter.atto transition and a
+Checkpoint.atto codec. The same C driver links against each compiler's
+output. The parity test compares all workers to independently encoded
+ATTOST01 frames, including invalid field tags and schema IDs with valid
+checksums. It checks 65 cases per worker and every ordered producer/consumer
+pair, including self-reads. The seven-guest profile requires 49 pairs.
+
+The full recovery test first checks the five-guest prefix through request
+405. Forge commits 406 and is killed before replying. Cranelift replays 406
+and commits 407. JS replays 407 and commits 408. Checks cover stale
+activations, the second field, all receipts and all outbox entries.
+This is a test of the restricted Counter profile. Hosts still supply the
+storage and transaction logic.
+
+### Scope across atto-source.* repositories
+
+| Repository suffix | Durable Counter test coverage |
+| --- | --- |
+| js, llvm, java, net, rs, forge, cranelift | Required in the full job. An unexecuted job is pending. |
+| atto, c, hdl, realtime, rust, wasmtime | No qualified adapter in this harness. |
+| compcert, gcc, haskell, lean, mlir, ocaml, qbe, zig | Scaffold repositories. Unsupported compilation is not a passing actor test. |
+| mini | Actors excluded by the Mini target contract. |
+
+The rs compiler emits Wasm here. The independent rust compiler and wasmtime
+runtime require separate evidence. The former atto-source.wasm repository
+now resolves to atto-runtime.wasm.
 
 ### Delayed worker replies during a ledger handoff
 

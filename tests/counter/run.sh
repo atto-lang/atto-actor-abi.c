@@ -1,6 +1,15 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/../.."
+if [ "${ATTO_REQUIRE_SEVEN_GUESTS:-}" = 1 ]; then
+  export ATTO_REQUIRE_FIVE_GUESTS=1
+  export ATTO_NATIVE_PAIR=1
+fi
+if [ "${ATTO_NATIVE_PAIR:-}" = 1 ]; then
+  [ "$#" = 3 ] || [ "$#" = 4 ] || exit 2
+  test -x "${FORGE_SCALAR:?absolute Forge compiler path}"
+  test -x "${ATTO_CRANELIFT_COMPILER:?absolute Cranelift compiler path}"
+fi
 if [ "${ATTO_REQUIRE_FIVE_GUESTS:-}" = 1 ]; then
   [ "$#" = 4 ] && [ -f "${ATTO_NET_WORKER:-}" ] && [ -x "$ATTO_NET_WORKER" ] || {
     echo "Five guests require four checkouts and an executable ATTO_NET_WORKER" >&2
@@ -34,12 +43,21 @@ if [ -n "${ATTO_NET_WORKER:-}" ]; then
   test -x "$ATTO_NET_WORKER"
   cp "$ATTO_NET_WORKER" "$d/net-turn"
 fi
+if [ "${ATTO_NATIVE_PAIR:-}" = 1 ]; then
+  sh "$src/build-native.sh" "$FORGE_SCALAR" "$ATTO_CRANELIFT_COMPILER"
+  if [ "${ATTO_REQUIRE_SEVEN_GUESTS:-}" != 1 ]; then
+    node "$src/parity.mjs" "$1" jvm
+  fi
+fi
 if [ "$#" = 4 ]; then
   cargo build --manifest-path "$4/Cargo.toml" --offline --locked --bin attoc --target-dir "$d/rust"
   "$d/rust/debug/attoc" --durable-counter-actor-v1 "$src/Counter.atto" -o "$d/counter.wasm"
   "$d/rust/debug/attoc" --durable-scalar-v1 "$src/Ledger.atto" -o "$d/ledger.wasm"
   cp "$src/wasm-turn.mjs" "$d/"
   node "$src/verify-wasm.mjs"
+  if [ "${ATTO_REQUIRE_SEVEN_GUESTS:-}" = 1 ]; then
+    node "$src/parity.mjs" "$1" all
+  fi
   node "$src/theatre.mjs" "$d" model
   node "$src/ledger.mjs" "$d" "$1"
   node "$src/delivery.mjs" "$d"

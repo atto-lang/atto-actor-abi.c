@@ -45,7 +45,7 @@ int main(void)
     }
     /* generation, digest, expected and proposed epoch/revision/generation/request,
        ATTOST01 bytes, i64 reply */
-    if (len<1 || (frame[0]<1 || frame[0]>10)) return 1;
+    if (len<1 || (frame[0]<1 || frame[0]>13)) return 1;
     unsigned size=frame[0]==1 ? 36 : 45;
     if (len!=97+size+8) return 1;
     atto_actor_manifest_v1 m=manifest(frame[0]==1 ? 1 : 2,frame+1);
@@ -53,6 +53,8 @@ int main(void)
     if (frame[0]==5) m.target=3;
     if (frame[0]==7) m.target=4;
     if (frame[0]==9) m.target=5;
+    if (frame[0]==11) m.target=6;
+    if (frame[0]==12) m.target=7;
     atto_actor_fence_v1 f={1,1,1,word(frame+33),word(frame+41),word(frame+49),word(frame+57)};
     const uint8_t *state=frame+97;
     atto_actor_proposal_v1 p={

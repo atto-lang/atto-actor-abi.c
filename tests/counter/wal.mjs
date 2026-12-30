@@ -147,6 +147,12 @@ if (phase==='handoff' || phase.startsWith('owner-')) {
       ['wasm-turn.mjs','counter.wasm']);
     images[10]=images[2];
   }
+  const extended=process.env.ATTO_NATIVE_PAIR==='1';
+  if(extended) {
+    images[11]=worker(dir+'/forge-turn',[],['forge-turn']);
+    images[12]=worker(dir+'/cl-turn',[],['cl-turn']);
+    images[13]=images[2];
+  }
   const activation=(gen,epoch)=>({gen,epoch,digest:images[gen].digest});
   const initial=activation(2,2);
   const native=activation(3,3);
@@ -160,7 +166,24 @@ if (phase==='handoff' || phase.startsWith('owner-')) {
   const wasmOwner=wasm && activation(9,last.epoch+1);
   const jsAgain=wasm && activation(10,last.epoch+2);
   const start=extra?403:401;
-  if(phase==='owner-wasm') {
+  const beforePair=wasm?jsAgain:last;
+  const prefix=start+(wasm?2:0);
+  const forge=extended && activation(11,beforePair.epoch+1);
+  const cl=extended && activation(12,beforePair.epoch+2);
+  const back=extended && activation(13,beforePair.epoch+3);
+  if(phase==='owner-forge') {
+    claim(owned(beforePair),11);
+    assert.equal(turn(prefix,1,'',{},forge),prefix);
+    turn(prefix+1,1,'after',{},forge);
+  } else if(phase==='owner-cl') {
+    claim(owned(forge),12);
+    assert.equal(turn(prefix+1,1,'',{},cl),prefix+1);
+    assert.equal(turn(prefix+2,1,'',{},cl),prefix+2);
+  } else if(phase==='owner-back') {
+    claim(owned(cl),13);
+    assert.equal(turn(prefix+2,1,'',{},back),prefix+2);
+    assert.equal(turn(prefix+3,1,'',{},back),prefix+3);
+  } else if(phase==='owner-wasm') {
     assert(wasm);
     claim(owned(last),9);
     assert.equal(turn(start,1,'',{},wasmOwner),start);
@@ -250,12 +273,24 @@ if (phase==='handoff' || phase.startsWith('owner-')) {
       child('owner-wasm-return');
       assert.throws(()=>turn(start+1,1,'',{},wasmOwner),/stale owner/);
     }
-    const total=start+(wasm?2:0);
+    if(extended) {
+      child('owner-forge','SIGKILL');
+      assert.throws(()=>turn(prefix,1,'',{},beforePair),/stale owner/);
+      child('owner-cl');
+      assert.throws(()=>turn(prefix+1,1,'',{},forge),/stale owner/);
+      child('owner-back');
+      assert.throws(()=>turn(prefix+2,1,'',{},cl),/stale owner/);
+    }
+    const total=prefix+(extended?3:0);
     if(process.env.ATTO_REQUIRE_FIVE_GUESTS==='1') {
       assert(extra && wasm,'both NativeAOT and Wasm are required');
-      assert.equal(total,405);
+      assert.equal(prefix,405);
     }
-    const end=owned(wasm?jsAgain:last);
+    if(process.env.ATTO_REQUIRE_SEVEN_GUESTS==='1') {
+      assert(extra && wasm && extended);
+      assert.equal(total,408);
+    }
+    const end=owned(extended?back:beforePair);
     assert.equal(end.rev,total);
     assert.deepEqual(end.values,[BigInt(total),1000n]);
     for(const table of ['receipts','outbox']) {
@@ -264,7 +299,7 @@ if (phase==='handoff' || phase.startsWith('owner-')) {
     }
     assert.equal(db.prepare('SELECT count(*) AS n FROM receipts JOIN outbox USING(id) WHERE id=reply AND reply=value AND delta=1').get().n,total);
     assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
-    console.log('PASS JS → LLVM → JS → JVM → JS, fenced restart and two claim crashes;',total,'commits',extra?'(external worker enabled)':'',wasm?'(Rust/Wasm round trip)':'');
+    console.log('PASS JS → LLVM → JS → JVM → JS, fenced restart and two claim crashes;',total,'commits',extra?'(external worker enabled)':'',wasm?'(Rust/Wasm round trip)':'',extended?'(Forge → Cranelift → JS)':'');
   }
 } else {
   const gen=phase==='first'?1:2;

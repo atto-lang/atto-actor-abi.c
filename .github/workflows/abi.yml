@@ -168,11 +168,32 @@ jobs:
           node verification/durable_counter_worker_nativeaot.mjs
           test -x "$ATTO_NET_WORKER_OUT"
           bash verification/assert-linux-native-release.sh "$ATTO_NET_WORKER_OUT"
-      - name: Exercise all five guest implementations
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.forge
+          ref: b1a913f31c197f93472d07a30d6d4f9cf5c76d0d
+          path: deps/atto-source.forge
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.cranelift
+          ref: ed9aaafc22b6d36e0fb4f732ad6a703029cd86a0
+          path: deps/atto-source.cranelift
+          persist-credentials: false
+      - name: Build Forge and Cranelift native emitters
+        run: |
+          set -euo pipefail
+          cmake -S deps/atto-source.forge -B "$RUNNER_TEMP/forge" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/forge" --target forge_scalar --parallel 2
+          rustup toolchain install 1.97.0 --profile minimal
+          cargo +1.97.0 build --locked --manifest-path deps/atto-source.cranelift/Cargo.toml --target-dir "$RUNNER_TEMP/cl" --bin orescranelift
+      - name: Exercise all seven guest implementations
         run: |
           set -euo pipefail
           export ATTO_NET_WORKER="$RUNNER_TEMP/net-guest/net-turn"
-          export ATTO_REQUIRE_FIVE_GUESTS=1
+          export ATTO_REQUIRE_SEVEN_GUESTS=1
+          export FORGE_SCALAR="$RUNNER_TEMP/forge/forge_scalar"
+          export ATTO_CRANELIFT_COMPILER="$RUNNER_TEMP/cl/debug/orescranelift"
           test -x "$ATTO_NET_WORKER"
           d="$PWD/deps"
           sh tests/run.sh "$d/atto-native-hotload.c" "$d/atto-polyglot-actors"
@@ -214,3 +235,61 @@ jobs:
           guest="$RUNNER_TEMP/ledger.wasm"
           "$RUNNER_TEMP/attoc-build/debug/attoc" --durable-scalar-v1 tests/counter/Ledger.atto -o "$guest"
           sh tests/counter/theatre.sh "$PWD/deps/atto-common-source" "$guest"
+  native-checkpoints:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.24.0'
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.js
+          ref: 522f89fa9a1b7247d19c08d996f3adbb8ce1cf17
+          path: deps/atto-source.js
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /src/transpile-worker.mjs
+            /src/actor-memory-group.mjs
+            /src/actor-state-counter.mjs
+            /src/bang-keyword-separator.mjs
+            /src/core-future-ownership.mjs
+            /src/result-int-parse-compiler.mjs
+            /src/durable-scalar-codec-v1.mjs
+            /src/durable-counter-image.mjs
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.forge
+          ref: b1a913f31c197f93472d07a30d6d4f9cf5c76d0d
+          path: deps/atto-source.forge
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.cranelift
+          ref: ed9aaafc22b6d36e0fb4f732ad6a703029cd86a0
+          path: deps/atto-source.cranelift
+          persist-credentials: false
+      - name: Build Forge and Cranelift native emitters
+        run: |
+          set -euo pipefail
+          cmake -S deps/atto-source.forge -B "$RUNNER_TEMP/forge" -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/forge" --target forge_scalar --parallel 2
+          rustup toolchain install 1.97.0 --profile minimal
+          cargo +1.97.0 build --locked --manifest-path deps/atto-source.cranelift/Cargo.toml --target-dir "$RUNNER_TEMP/cl" --bin orescranelift
+      - name: Exercise native emitters independently of the managed runtimes
+        run: |
+          set -euo pipefail
+          export FORGE_SCALAR="$RUNNER_TEMP/forge/forge_scalar"
+          export ATTO_CRANELIFT_COMPILER="$RUNNER_TEMP/cl/debug/orescranelift"
+          node deps/atto-source.forge/tests/durable_counter_native.mjs
+          node deps/atto-source.cranelift/tests/durable_counter_object.mjs
+          root="$PWD"
+          d=$(mktemp -d)
+          trap 'rm -rf "$d"' EXIT
+          cd "$d"
+          sh "$root/tests/counter/build-native.sh" "$FORGE_SCALAR" "$ATTO_CRANELIFT_COMPILER"
+          node "$root/tests/counter/parity.mjs" "$root/deps/atto-source.js" native
