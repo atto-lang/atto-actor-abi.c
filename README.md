@@ -185,3 +185,14 @@ the consumer database at each boundary and rejects a mismatched reply.
 The fixture assumes one trusted ledger with globally unique transfer IDs
 within that ledger. It exercises at-least-once delivery and idempotent
 local effects on one host. It does not implement Proxy routing or consensus.
+
+### Required five-guest recovery in CI
+
+The recovery job builds the .NET NativeAOT compiler and worker from
+[atto-source.net#1283](https://github.com/atto-lang/atto-source.net/pull/1283)
+and pins the merged Rust compiler from
+[atto-source.rs#566](https://github.com/atto-lang/atto-source.rs/pull/566).
+It sets `ATTO_REQUIRE_FIVE_GUESTS=1` and `ATTO_NET_WORKER` for the
+four-checkout command above. This configuration requires the JS, LLVM,
+JVM, NativeAOT and Rust/Wasm turns and checks all 405 receipts and outbox
+entries. The shorter local commands remain available without that flag.
