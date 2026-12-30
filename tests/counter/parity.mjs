@@ -43,10 +43,10 @@ function external(command,...args){
     if(r.status===0)return r.stdout;
     assert.equal(r.stdout.length,0);
     const codes=command==='./net-turn'?[1,3,4,6,7]:
-      command==='java'||command===process.execPath?[1]:[1,2,3,4];
+      command===process.execPath?[64,65]:command==='java'?[1]:[1,2,3,4];
     assert(codes.includes(r.status),'unexpected exit '+r.status+' from '+command);
     if(command==='java')assert.match(r.stderr.toString(),/IllegalArgumentException/);
-    if(command===process.execPath)assert.match(r.stderr.toString(),/ERR_ASSERTION/);
+    if(command===process.execPath)assert.equal(r.stderr.length,0);
     return null;
   };
 }
