@@ -34,6 +34,7 @@ if [ "$#" = 4 ]; then
   cp "$src/wasm-turn.mjs" "$d/"
   node "$src/verify-wasm.mjs"
   node "$src/ledger.mjs" "$d" "$1"
+  node "$src/delivery.mjs" "$d"
   node "$src/wal.mjs" "$d" "$1" handoff wasm
 else
   node "$src/wal.mjs" "$d" "$1" handoff
