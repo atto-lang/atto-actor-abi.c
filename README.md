@@ -169,3 +169,19 @@ even when the code digest stays the same. A fresh process replays all 120
 receipts, checks all four accounts against their snapshots and verifies that
 40,000 minor units remain. This covers local recovery only. Network delivery,
 distributed consensus and external outbox consumption are outside this test.
+
+### Outbox delivery over loopback
+
+After the ledger test, a sender reads those same 120 receipts and sends
+transfer events over HTTP to a separate process with its own SQLite file.
+The consumer updates account deltas and records the complete event in one
+transaction. A matching retry returns the original event. A conflicting
+payload for the same ID returns HTTP 409. The sender records completion
+only after receiving a matching response.
+
+Forced exits cover a partial consumer update, a lost reply after commit,
+and a sender crash before persisting the acknowledgement. The test checks
+the consumer database at each boundary and rejects a mismatched reply.
+The fixture assumes one trusted ledger with globally unique transfer IDs
+within that ledger. It exercises at-least-once delivery and idempotent
+local effects on one host. It does not implement Proxy routing or consensus.
