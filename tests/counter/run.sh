@@ -40,6 +40,7 @@ if [ "$#" = 4 ]; then
   "$d/rust/debug/attoc" --durable-scalar-v1 "$src/Ledger.atto" -o "$d/ledger.wasm"
   cp "$src/wasm-turn.mjs" "$d/"
   node "$src/verify-wasm.mjs"
+  node "$src/theatre.mjs" "$d" model
   node "$src/ledger.mjs" "$d" "$1"
   node "$src/delivery.mjs" "$d"
   node "$src/wal.mjs" "$d" "$1" handoff wasm

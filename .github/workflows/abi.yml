@@ -30,6 +30,8 @@ jobs:
           test "$result" = "$(printf 'unsat\nunsat')"
           ledger=$(z3 proofs/ledger.smt2)
           test "$ledger" = "$(printf 'unsat\nunsat\nsat')"
+          handoff=$(z3 proofs/handoff.smt2)
+          test "$handoff" = "$(printf 'unsat\nsat\nunsat\nsat')"
   recovery:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -175,3 +177,40 @@ jobs:
           d="$PWD/deps"
           sh tests/run.sh "$d/atto-native-hotload.c" "$d/atto-polyglot-actors"
           sh tests/counter/run.sh "$d/atto-source.js" "$d/atto-source.llvm" "$d/atto-source.java" "$d/atto-source.rs"
+  theatre:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.24.0'
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.rs
+          ref: d6e0410978f8b58c5fd386caaa66a821bd877de2
+          path: deps/atto-source.rs
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /Cargo.toml
+            /Cargo.lock
+            /src/
+            /stdlib/
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-common-source
+          ref: 1dcff03b4561db1627d150a2c2a66b7beb287357
+          path: deps/atto-common-source
+          persist-credentials: false
+          sparse-checkout: verification/theatre-raft-reference
+      - name: Check majority handoff and ledger replay after five voter restarts
+        run: |
+          set -euo pipefail
+          test "$(git -C deps/atto-common-source rev-parse HEAD)" = 1dcff03b4561db1627d150a2c2a66b7beb287357
+          cargo build --offline --locked --manifest-path deps/atto-source.rs/Cargo.toml --bin attoc --target-dir "$RUNNER_TEMP/attoc-build"
+          guest="$RUNNER_TEMP/ledger.wasm"
+          "$RUNNER_TEMP/attoc-build/debug/attoc" --durable-scalar-v1 tests/counter/Ledger.atto -o "$guest"
+          sh tests/counter/theatre.sh "$PWD/deps/atto-common-source" "$guest"

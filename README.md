@@ -232,3 +232,30 @@ credit, and kills a worker before reply. An explicit retry succeeds once.
 One SQLite database remains the authority. The fixture assumes trusted
 local processes and does not exercise Theatre placement, replicated
 storage, authenticated remote transport or cross-machine partitions.
+
+### Theatre Raft recovery fixture
+
+The independent theatre job overlays abi_handoff_test.go onto a temporary
+copy of the pinned [Theatre Raft reference](https://github.com/atto-lang/atto-common-source/tree/1dcff03b4561db1627d150a2c2a66b7beb287357/verification/theatre-raft-reference).
+It builds the Go race test binary and uses the existing five loopback voter
+processes and authenticated relay. It runs file and SQLite storage separately.
+Each run partitions the first leader with one follower, checks that their
+proposal stays unapplied, and lets the majority commit a handoff from A to B
+and back to A. After healing and restarting all five voters, the test exports
+each recovered applied history. The Node harness replays each history using
+the compiled Ledger.atto module and checks ownership, revision, idempotent
+replies, effect IDs and balance conservation. Guest execution is offline
+replay. The existing SQLite broker still owns live publication.
+
+The local four-checkout run executes the deterministic replay model only.
+To run the voter fixture separately with Go 1.23 or newer, a C compiler,
+SQLite headers, Node 24 and the compiled ledger module, use:
+
+```sh
+sh tests/counter/theatre.sh /absolute/path/to/atto-common-source /absolute/path/to/ledger.wasm
+```
+
+The handoff SMT checks cover quorum intersection for one fixed term and
+position, and old activation rejection assuming strictly increasing epochs.
+They include counterexamples for a two-vote threshold and missing epoch
+validation. They do not prove Raft, liveness or remote deployment.
