@@ -10,6 +10,9 @@ _Static_assert(sizeof(atto_actor_image_v1)==sizeof(atto_image_descriptor_v1),"im
 #define OFFSET(x) _Static_assert(offsetof(atto_actor_image_v1,x)==offsetof(atto_image_descriptor_v1,x),#x)
 OFFSET(magic); OFFSET(abi_version); OFFSET(field_count); OFFSET(state_schema_id);
 OFFSET(protocol_id); OFFSET(flags); OFFSET(supervisor_protocol_id);
+_Static_assert(sizeof(atto_actor_image_export_v1)==sizeof(atto_image_export_v1),"export");
+_Static_assert(offsetof(atto_actor_image_export_v1,slot_capacity)==
+               offsetof(atto_image_export_v1,slot_capacity),"slot_capacity");
 int main(void)
 {
     atto_actor_manifest_v1 a={

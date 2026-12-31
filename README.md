@@ -36,7 +36,9 @@ capability and byte-budget formulas only.
 
 ## Candidate synchronous profile
 
-The native-endian 56-byte image mirrors LLVM and native hotload v1.
+The native-endian 56-byte image is the seven-word prefix shared with native
+hotload v1. A compiled image exports eight words, `atto_actor_image_export_v1`:
+the prefix and the heap slot capacity. LLVM's loader reads all eight.
 The separate 152-byte manifest binds it to type, target, physical layout,
 capability bits, snapshot and reply schemas, and an artifact digest.
 Never read an old image as the larger manifest. Use a trusted loader to

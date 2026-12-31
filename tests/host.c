@@ -29,7 +29,7 @@ int main(void) {
         OK(atto_protocol_field(p[i],"count","i64",0));
     }
     OK(atto_protocol_field(p[1],"limit","i64",8));
-    OK(atto_actor_spawn(sys,"Counter","C",p[0],256,8,&id));
+    OK(atto_actor_spawn(sys,"Counter","C",p[0],NULL,0,256,8,&id));
     OK(atto_send(sys,id,"tick",NULL,0));
     OK(atto_next_turn(sys,&turn));
     OK(atto_heap_set_i64(sys,turn,0,100));
