@@ -27,12 +27,23 @@ typedef int32_t atto_abi_status;
 #define ATTO_ABI_STALE (-6)
 #define ATTO_ABI_LIMIT (-7)
 
-/* Native LLVM / atto-native-hotload.c prefix. Never append fields here. */
+/* First seven words of a native image descriptor, as in atto-native-hotload.c.
+ * Embedded in the manifest below, so never append fields here. */
 #define ATTO_ACTOR_IMAGE_MAGIC_V1 UINT64_C(0x3154434F4F545441)
 typedef struct {
     uint64_t magic, abi_version, field_count, state_schema_id;
     uint64_t protocol_id, flags, supervisor_protocol_id;
 } atto_actor_image_v1;
+
+/* What a compiler exports as atto_actor_<Type>_abi_v1, word for word LLVM's
+ * AttoActorCodeAbiV1. LLVM's loader reads all eight words and version 1 does not
+ * say how many there are, so never export a bare prefix under that symbol.
+ * slot_capacity: heap slots, field_count..4096. Manifests carry only the prefix;
+ * a host that keeps the live heap must also compare slot_capacity. */
+typedef struct {
+    atto_actor_image_v1 prefix;
+    uint64_t slot_capacity;
+} atto_actor_image_export_v1;
 
 /* Trusted loader metadata. IDs are nonzero, registry-scoped references. */
 typedef struct {

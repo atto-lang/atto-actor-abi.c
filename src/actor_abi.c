@@ -1,7 +1,9 @@
 #include <atto/actor_abi.h>
 #include <stddef.h>
 
-_Static_assert(sizeof(atto_actor_image_v1) == 56, "LLVM image size");
+_Static_assert(sizeof(atto_actor_image_v1) == 56, "image prefix size");
+_Static_assert(sizeof(atto_actor_image_export_v1) == 64, "exported image size");
+_Static_assert(offsetof(atto_actor_image_export_v1, slot_capacity) == 56, "slot capacity");
 _Static_assert(offsetof(atto_actor_image_v1, supervisor_protocol_id) == 48, "CONTROL");
 _Static_assert(offsetof(atto_actor_manifest_v1, image) == 96, "manifest prefix");
 _Static_assert(sizeof(atto_actor_manifest_v1) == 152, "manifest size");
