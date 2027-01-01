@@ -163,7 +163,20 @@ The four-checkout run also exercises a single-host SQLite WAL ledger. Two
 processes submit each batch in opposite orders. The JS broker atomically
 commits debit and credit snapshots, a request-bound receipt and an outbox ID.
 Compiled JS counters and the Rust-emitted Wasm transition update integer
-totals. The broker owns transfer policy, storage and the second field.
+totals. The Rust compiler builds Ledger.atto as a separate scalar Wasm
+guest. It checks the two balances, rejects overdrafts and returns the two
+new balances packed into 16-bit fields. This encoding is specific to the
+40,000-unit fixture. The broker checks both results against independently
+computed snapshots before writing either one. It owns command identity,
+storage, atomic commit and the second counter field.
+
+Every owner binds the transfer module digest alongside the counter image.
+A child with a different valid module and an unchanged epoch must fail both
+a receipt replay and a new command. The boundary suite exercises 120,513
+inputs. The Z3 model in proofs/ledger.smt2 checks conservation and replay
+under atomic publication and shows a counterexample for a torn debit.
+It models integer arithmetic and the commit rule, without proving generated
+code or distributed consensus.
 
 The test kills processes during migration, between debit and credit, before
 commit and after commit before reply. Replacement owners advance the epoch
@@ -187,3 +200,137 @@ the consumer database at each boundary and rejects a mismatched reply.
 The fixture assumes one trusted ledger with globally unique transfer IDs
 within that ledger. It exercises at-least-once delivery and idempotent
 local effects on one host. It does not implement Proxy routing or consensus.
+
+### Seven-guest recovery and checkpoint interoperability
+
+The recovery job pins JS, LLVM, JVM, .NET NativeAOT, Rust/Wasm, Forge and
+Cranelift. Set `ATTO_REQUIRE_SEVEN_GUESTS=1` for the four-checkout command,
+with absolute paths to `ATTO_NET_WORKER`, `FORGE_SCALAR` and
+`ATTO_CRANELIFT_COMPILER`. For the three-checkout command, use
+`ATTO_NATIVE_PAIR=1` and the two native compiler paths to add just Forge
+and Cranelift to JS, LLVM and JVM. For a four-compiler run with Forge as
+the only additional native guest, set `ATTO_FORGE_ONLY=1` and
+`FORGE_SCALAR` with three checkouts. That profile checks 16 ordered pairs,
+kills the Forge owner after commit 402 and returns to JS for replay and
+commit 403. Requiring seven guests always enables the Cranelift worker.
+The original shorter profiles remain
+available. The workflow pins are in .github/workflows/abi.yml.
+
+Each additional native compiler emits a transition and codec from the
+adapted Counter and Checkpoint inputs. The same C driver links against each compiler's
+output. The parity test compares all workers to independently encoded
+ATTOST01 frames, including invalid field tags and schema IDs with valid
+checksums. It checks 65 cases per worker and every ordered producer/consumer
+pair, including self-reads. The seven-guest profile requires 49 pairs.
+
+The full recovery test first checks the five-guest prefix through request
+405. Forge commits 406 and is killed before replying. Cranelift replays 406
+and commits 407. JS replays 407 and commits 408. Checks cover stale
+activations, the second field, all receipts and all outbox entries.
+This is a test of the restricted Counter profile. Hosts still supply the
+storage and transaction logic.
+
+### Source contract and library layers
+
+The guarded Counter uses runtime-managed durability, inline mutable state,
+an explicit write effect and one synchronous critical-write callback.
+The two-field checkpoint adds an initialized limit. The target syntax follows
+[actor persistence](https://github.com/atto-lang/atto-spec/blob/a37ca67490aa21c9ea5ccad0811dcfed49fb30c8/language/actor-persistence-v1.md)
+and [guarded actor state](https://github.com/atto-lang/atto-spec/blob/a37ca67490aa21c9ea5ccad0811dcfed49fb30c8/language/actor-attached-state-and-lifecycle-v1.md).
+The [platform registry](https://github.com/atto-lang/atto-platform-conformance/blob/6b01dac72960acd2431a21ccf738a595c20fff77/contracts/actor-attached-state-v1.json)
+also requires direct field access, mutation under a read guard, escaping
+state and suspension inside a guard to fail compilation.
+
+The pinned scalar emitters still expect older input. Only the two exact
+fixtures pass [the test adapter](tests/counter/adapter.mjs). It supplies
+private scalar inputs to JS, LLVM, Java, Forge, Cranelift and Rust/Wasm.
+The .NET worker is supplied separately. The broker serializes the turn.
+Frame tests exercise checkpoint interchange and arithmetic. Direct
+guarded-source acceptance, negative compiler diagnostics, actor scheduling
+and full guest AOT remain unverified. The Node and JVM harnesses cannot
+certify the platform's JIT-disabled deployment requirement.
+
+CI runs the pinned [shared library audit](https://github.com/atto-lang/atto-common-source/blob/62e56dff9f4d93e5fc30b145763f19939f8624b7/docs/FREESTANDING_LIBRARY_LAYERS.md)
+and checks the pure ledger policy against core restrictions. Actor declarations
+belong to the actor platform and are excluded from all three library layers. Core permits no
+allocator or OS dependency. Alloc requires an explicit allocator and
+cannot depend on std. Hosted storage, process control and transport stay
+in the harness and require target capabilities in a std implementation.
+The C object check rejects undefined symbols on the CI host. These checks
+provide structural evidence only. They do not establish adoption of shared
+modules by a compiler or freestanding guest linkage.
+
+### Scope across atto-source.* repositories
+
+| Repository suffix | Durable Counter test coverage |
+| --- | --- |
+| js, llvm, java, net, rs, forge, cranelift | Required in the full job. An unexecuted job is pending. |
+| atto, c, hdl, realtime, rust, wasmtime | No qualified adapter in this harness. |
+| compcert, gcc, haskell, lean, mlir, ocaml, qbe, zig | Scaffold repositories. Unsupported compilation is not a passing actor test. |
+| mini | Actors excluded by the Mini target contract. |
+
+[compilers.json](tests/counter/compilers.json) records the inventory and
+required revisions. Run `node --test tests/counter/coverage.test.mjs` to
+check it against the workflow. Set `ATTO_COUNTER_DEPS` to the directory
+containing the seven Git checkouts to check their HEADs as well.
+
+The frame test emits JSON after validating every result, including the
+intermediate checkpoint for each directed pair. The `all` profile requires
+455 frame results and 49 pairs. With four source paths and
+`ATTO_FORGE_ONLY=1`, the `wasm` profile exercises JS, LLVM, Java, Forge
+and rs (325 results and 25 pairs). This narrower run leaves .NET and
+Cranelift pending. Frame coverage and WAL recovery are separate checks.
+
+The rs compiler emits Wasm here. The independent rust compiler and wasmtime
+runtime require separate evidence. The former atto-source.wasm repository
+now resolves to atto-runtime.wasm.
+
+### Delayed worker replies during a ledger handoff
+
+The ledger fixture runs compiled Atto transfer policy in separate processes
+over loopback TCP. It uses the [Proxy Workers draft v1 framing](https://github.com/atto-lang/atto-proxy-workers/blob/main/protocol/specification/v1.md)
+and [envelope](https://github.com/atto-lang/atto-proxy-workers/blob/main/protocol/schemas/envelope-v1.json).
+Each connection handles one request after a version handshake and checks
+a per-worker token passed over parent IPC and the expected module digest.
+The actor generation carries the activation epoch for this single actor.
+Transport request IDs and durable transfer IDs are independent.
+
+The broker releases its database lock while a worker computes. It checks
+ownership before receipt lookup and verifies the starting ledger revision
+before a new commit. Receipt count is a revision only because this fixture
+retains every receipt and creates exactly one for each committed transfer.
+
+The test holds an epoch-5 reply until epoch 6 commits the same request,
+then rejects the old reply. It also rejects a delayed proposal for disjoint
+accounts after another transfer advances the ledger, catches an incorrect
+credit, and kills a worker before reply. An explicit retry succeeds once.
+One SQLite database remains the authority. The fixture assumes trusted
+local processes and does not exercise Theatre placement, replicated
+storage, authenticated remote transport or cross-machine partitions.
+
+### Theatre Raft recovery fixture
+
+The independent theatre job overlays abi_handoff_test.go onto a temporary
+copy of the pinned [Theatre Raft reference](https://github.com/atto-lang/atto-common-source/tree/1dcff03b4561db1627d150a2c2a66b7beb287357/verification/theatre-raft-reference).
+It builds the Go race test binary and uses the existing five loopback voter
+processes and authenticated relay. It runs file and SQLite storage separately.
+Each run partitions the first leader with one follower, checks that their
+proposal stays unapplied, and lets the majority commit a handoff from A to B
+and back to A. After healing and restarting all five voters, the test exports
+each recovered applied history. The Node harness replays each history using
+the compiled Ledger.atto module and checks ownership, revision, idempotent
+replies, effect IDs and balance conservation. Guest execution is offline
+replay. The existing SQLite broker still owns live publication.
+
+The local four-checkout run executes the deterministic replay model only.
+To run the voter fixture separately with Go 1.23 or newer, a C compiler,
+SQLite headers, Node 24 and the compiled ledger module, use:
+
+```sh
+sh tests/counter/theatre.sh /absolute/path/to/atto-common-source /absolute/path/to/ledger.wasm
+```
+
+The handoff SMT checks cover quorum intersection for one fixed term and
+position, and old activation rejection assuming strictly increasing epochs.
+They include counterexamples for a two-vote threshold and missing epoch
+validation. They do not prove Raft, liveness or remote deployment.

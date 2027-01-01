@@ -33,17 +33,17 @@ while(n<frame.length){
   if(k===0)break;
   n+=k;
 }
-assert.equal(n,53);
-assert.deepEqual(frame.subarray(0,9),initial.subarray(0,9));
-assert.equal(frame.readBigUInt64LE(9),0x46fd449a4e6cedf0n);
-assert.equal(frame.readUInt16LE(17),2);
-assert.equal(frame[19],1);
-assert.equal(frame[28],1);
-assert.equal(frame.readBigUInt64LE(37),checksum(frame.subarray(0,37)));
+// Reserve 64 for malformed input and 65 for an explicit Counter refusal.
+// Guest traps, schema failures and unexpected results must fail the test.
+if(n!==53 || !frame.subarray(0,9).equals(initial.subarray(0,9)) ||
+    frame.readBigUInt64LE(9)!==0x46fd449a4e6cedf0n ||
+    frame.readUInt16LE(17)!==2 || frame[19]!==1 || frame[28]!==1 ||
+    frame.readBigUInt64LE(37)!==checksum(frame.subarray(0,37))) process.exit(64);
 const delta=frame.readBigInt64LE(45);
 const next=guest.atto_durable_transition_v1(frame.readBigInt64LE(20),delta===0n?2n:1n,delta);
-assert(next>=0n && next<=1000000000n);
 assert.equal(guest.panic_code.value,0);
+if(next===-1n)process.exit(65);
+assert(next>=0n && next<=1000000000n);
 frame.writeBigInt64LE(next,20);
 frame.writeBigUInt64LE(checksum(frame.subarray(0,37)),37);
 writeFileSync(1,frame.subarray(0,45));

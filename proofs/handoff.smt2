@@ -1,0 +1,41 @@
+; Bounded witness, fixed five voters. Assume that a voter cannot attest
+; two different values at the same log position in the same term.
+(set-logic QF_LIA)
+(declare-const a1 Bool)
+(declare-const a2 Bool)
+(declare-const a3 Bool)
+(declare-const a4 Bool)
+(declare-const a5 Bool)
+(declare-const b1 Bool)
+(declare-const b2 Bool)
+(declare-const b3 Bool)
+(declare-const b4 Bool)
+(declare-const b5 Bool)
+(define-fun votes ((v1 Bool)(v2 Bool)(v3 Bool)(v4 Bool)(v5 Bool)) Int
+  (+ (ite v1 1 0) (ite v2 1 0) (ite v3 1 0) (ite v4 1 0) (ite v5 1 0)))
+(push)
+(assert (not (or (and a1 b1) (and a2 b2) (and a3 b3) (and a4 b4) (and a5 b5))))
+(assert (>= (votes a1 a2 a3 a4 a5) 3))
+(push)
+(assert (>= (votes b1 b2 b3 b4 b5) 3))
+(check-sat)
+(pop)
+; A two-vote threshold would permit conflicting certificates.
+(assert (>= (votes b1 b2 b3 b4 b5) 2))
+(check-sat)
+(pop)
+; Same owner A after A -> B -> A, with no intervening balance change.
+; Assume monotone mathematical epochs and atomic conditional publication.
+(declare-const initial Int)
+(declare-const middle Int)
+(declare-const latest Int)
+(declare-const sameOwner Bool)
+(declare-const sameRevision Bool)
+(assert (and (> initial 0) (> middle initial) (> latest middle)))
+(assert (and sameOwner sameRevision))
+(push)
+(assert (and sameOwner sameRevision (= initial latest)))
+(check-sat)
+(pop)
+; Omitting epoch equality admits the old activation.
+(check-sat)

@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {readFileSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {test} from 'node:test';
+import {coverage,registry,validateRegistry} from './coverage.mjs';
+
+test('Counter compiler inventory and checkout revisions',()=>{
+  validateRegistry(registry);
+  const workflow=readFileSync(new URL('../../.github/workflows/abi.yml',import.meta.url),'utf8');
+  const pins=new Map(registry.filter(r=>r.status==='required').map(r=>[r.name,r.commit]));
+  const seen=new Set();
+  for(const [,name,sha] of workflow.matchAll(/^ +repository: atto-lang\/atto-source\.(\S+)\s+ref: (\S+)/gm)){
+    assert.equal(sha,pins.get(name),name);
+    seen.add(name);
+  }
+  assert.deepEqual(seen,new Set(pins.keys()));
+  if(process.env.ATTO_COUNTER_DEPS){
+    for(const [name,sha] of pins){
+      const cwd=resolve(process.env.ATTO_COUNTER_DEPS,'atto-source.'+name);
+      const git=(...args)=>execFileSync('git',args,{cwd,encoding:'utf8'}).trim();
+      assert.equal(git('rev-parse','--show-toplevel'),cwd);
+      assert.equal(git('rev-parse','HEAD'),sha,name);
+    }
+  }
+});
+
+test('reject dropped, duplicated, relabelled and malformed compiler entries',()=>{
+  for(const mutate of [
+    rows=>rows.pop(),
+    rows=>rows.push(rows[0]),
+    rows=>rows.find(r=>r.name==='rs').name='rust',
+    rows=>rows.find(r=>r.name==='mini').status='required',
+    rows=>rows.find(r=>r.name==='net').commit='main',
+    rows=>rows[0].passed=true
+  ]){
+    const copy=structuredClone(registry);
+    mutate(copy);
+    assert.throws(()=>validateRegistry(copy),assert.AssertionError);
+  }
+});
+
+test('only exact per-worker frame counts and directed pairs qualify',()=>{
+  const names=registry.filter(r=>r.status==='required').map(r=>r.name);
+  const frames=Object.fromEntries(names.map(n=>[n,65]));
+  const pairs=names.flatMap(a=>names.map(b=>a+'->'+b));
+  assert.equal(coverage('all',frames,pairs).pairs.length,49);
+  assert.throws(()=>coverage('all',{...frames,java:64},pairs));
+  assert.throws(()=>coverage('all',frames,pairs.slice(1)));
+  assert.throws(()=>coverage('all',frames,pairs.with(0,pairs[1])));
+  assert.throws(()=>coverage('forge',frames,pairs));
+  delete frames.net;
+  assert.throws(()=>coverage('all',frames,pairs));
+});

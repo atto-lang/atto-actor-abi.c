@@ -1,3 +1,4 @@
+import {inputs} from './adapter.mjs';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
@@ -9,12 +10,8 @@ const [dir,root,phase,profile] = process.argv.slice(2);
 const {compile_durable_counter_image:compile} =
   await import(pathToFileURL(root+'/src/durable-counter-image.mjs'));
 const images=[null];
-for (const extra of ['', 'state limit: int = 1000;']) {
-  const c=compile(`define durable actor Counter as
-    state count: int = 0;
-    ${extra}
-    receive(ActorMail<int> mail) -> void { self.count = self.count + mail.value; }
-  end`);
+for(const source of [inputs.transition,inputs.upgraded]) {
+  const c=compile(source);
   const digest=createHash('sha256').update(c.module_source).digest();
   const guest=await import('data:text/javascript;base64,'+Buffer.from(c.module_source).toString('base64'));
   images.push({digest,guest});
@@ -147,6 +144,13 @@ if (phase==='handoff' || phase.startsWith('owner-')) {
       ['wasm-turn.mjs','counter.wasm']);
     images[10]=images[2];
   }
+  const pair=process.env.ATTO_NATIVE_PAIR==='1';
+  const extended=pair || process.env.ATTO_FORGE_ONLY==='1';
+  if(extended) {
+    images[11]=worker(dir+'/forge-turn',[],['forge-turn']);
+    if(pair) images[12]=worker(dir+'/cl-turn',[],['cl-turn']);
+    images[13]=images[2];
+  }
   const activation=(gen,epoch)=>({gen,epoch,digest:images[gen].digest});
   const initial=activation(2,2);
   const native=activation(3,3);
@@ -160,7 +164,25 @@ if (phase==='handoff' || phase.startsWith('owner-')) {
   const wasmOwner=wasm && activation(9,last.epoch+1);
   const jsAgain=wasm && activation(10,last.epoch+2);
   const start=extra?403:401;
-  if(phase==='owner-wasm') {
+  const beforePair=wasm?jsAgain:last;
+  const prefix=start+(wasm?2:0);
+  const forge=extended && activation(11,beforePair.epoch+1);
+  const cl=pair && activation(12,beforePair.epoch+2);
+  const back=extended && activation(13,beforePair.epoch+(pair?3:2));
+  if(phase==='owner-forge') {
+    claim(owned(beforePair),11);
+    assert.equal(turn(prefix,1,'',{},forge),prefix);
+    turn(prefix+1,1,'after',{},forge);
+  } else if(phase==='owner-cl') {
+    claim(owned(forge),12);
+    assert.equal(turn(prefix+1,1,'',{},cl),prefix+1);
+    assert.equal(turn(prefix+2,1,'',{},cl),prefix+2);
+  } else if(phase==='owner-back') {
+    claim(owned(pair?cl:forge),13);
+    const previous=prefix+(pair?2:1);
+    assert.equal(turn(previous,1,'',{},back),previous);
+    assert.equal(turn(previous+1,1,'',{},back),previous+1);
+  } else if(phase==='owner-wasm') {
     assert(wasm);
     claim(owned(last),9);
     assert.equal(turn(start,1,'',{},wasmOwner),start);
@@ -250,8 +272,24 @@ if (phase==='handoff' || phase.startsWith('owner-')) {
       child('owner-wasm-return');
       assert.throws(()=>turn(start+1,1,'',{},wasmOwner),/stale owner/);
     }
-    const total=start+(wasm?2:0);
-    const end=owned(wasm?jsAgain:last);
+    if(extended) {
+      child('owner-forge','SIGKILL');
+      assert.throws(()=>turn(prefix,1,'',{},beforePair),/stale owner/);
+      if(pair)child('owner-cl');
+      child('owner-back');
+      assert.throws(()=>turn(prefix+1,1,'',{},forge),/stale owner/);
+      if(pair)assert.throws(()=>turn(prefix+2,1,'',{},cl),/stale owner/);
+    }
+    const total=prefix+(pair?3:extended?2:0);
+    if(process.env.ATTO_REQUIRE_FIVE_GUESTS==='1') {
+      assert(extra && wasm,'both NativeAOT and Wasm are required');
+      assert.equal(prefix,405);
+    }
+    if(process.env.ATTO_REQUIRE_SEVEN_GUESTS==='1') {
+      assert(extra && wasm && pair);
+      assert.equal(total,408);
+    }
+    const end=owned(extended?back:beforePair);
     assert.equal(end.rev,total);
     assert.deepEqual(end.values,[BigInt(total),1000n]);
     for(const table of ['receipts','outbox']) {
@@ -260,7 +298,7 @@ if (phase==='handoff' || phase.startsWith('owner-')) {
     }
     assert.equal(db.prepare('SELECT count(*) AS n FROM receipts JOIN outbox USING(id) WHERE id=reply AND reply=value AND delta=1').get().n,total);
     assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
-    console.log('PASS JS → LLVM → JS → JVM → JS, fenced restart and two claim crashes;',total,'commits',extra?'(external worker enabled)':'',wasm?'(Rust/Wasm round trip)':'');
+    console.log('PASS JS → LLVM → JS → JVM → JS, fenced restart and two claim crashes;',total,'commits',extra?'(external worker enabled)':'',wasm?'(Rust/Wasm round trip)':'',pair?'(Forge → Cranelift → JS)':extended?'(Forge → JS)':'');
   }
 } else {
   const gen=phase==='first'?1:2;

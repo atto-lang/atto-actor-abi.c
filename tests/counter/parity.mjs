@@ -1,0 +1,93 @@
+import {inputs} from './adapter.mjs';
+// One independent binary oracle for every worker. No fallback on a missing worker.
+import {coverage} from './coverage.mjs';
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {pathToFileURL} from 'node:url';
+
+const [root,profile]=process.argv.slice(2);
+const {compile_durable_counter_image}=await import(pathToFileURL(root+'/src/durable-counter-image.mjs'));
+const image=compile_durable_counter_image(inputs.upgraded);
+const js=await import('data:text/javascript;base64,'+Buffer.from(image.module_source).toString('base64'));
+const word=n=>{const b=Buffer.alloc(8);b.writeBigInt64LE(n);return b;};
+function checksum(b) {
+  let h=0xcbf29ce484222325n;
+  for(const byte of b.subarray(0,37)) h=BigInt.asUintN(64,(h^BigInt(byte))*0x100000001b3n);
+  b.writeBigUInt64LE(h,37);
+  return b;
+}
+function snapshot(count,limit){
+  return checksum(Buffer.concat([Buffer.from('ATTOST01'),Buffer.of(1),word(0x46fd449a4e6cedf0n),
+    Buffer.of(2,0,1),word(count),Buffer.of(1),word(limit),Buffer.alloc(8)]));
+}
+function javascript(input) {
+  if(input.length!==53)return null;
+  try {
+    const fields=js.atto_decode_state_v1(new Uint8Array(input.subarray(0,45)));
+    const delta=input.readBigInt64LE(45);
+    const next=js.atto_durable_transition_v1(fields[0],delta===0n?2n:1n,delta);
+    if(next<0n)return null;
+    return Buffer.from(js.atto_encode_state_v1(next,fields[1]));
+  } catch(e) {
+    if(e.message!=='E_DURABLE_SCALAR_CHECKPOINT_V1')throw e;
+    return null;
+  }
+}
+function external(command,...args){
+  return input=>{
+    const r=spawnSync(command,args,{input,timeout:15000,maxBuffer:65536});
+    assert.ifError(r.error);
+    assert.equal(r.signal,null);
+    if(r.status===0)return r.stdout;
+    assert.equal(r.stdout.length,0);
+    const codes=command==='./net-turn'?[1,3,4,6,7]:
+      command===process.execPath?[64,65]:command==='java'?[1]:[1,2,3,4];
+    assert(codes.includes(r.status),'unexpected exit '+r.status+' from '+command);
+    if(command==='java')assert.match(r.stderr.toString(),/IllegalArgumentException/);
+    if(command===process.execPath)assert.equal(r.stderr.length,0);
+    return null;
+  };
+}
+const workers=new Map([['js',javascript],['forge',external('./forge-turn')]]);
+assert(['native','jvm','all','forge','wasm'].includes(profile));
+if(profile!=='forge' && profile!=='wasm')workers.set('cranelift',external('./cl-turn'));
+if(profile!=='native') {
+  workers.set('llvm',external('./native-turn'));
+  workers.set('java',external('java','-cp','.','JavaTurn'));
+}
+if(profile==='all'){
+  workers.set('net',external('./net-turn'));
+}
+if(profile==='all'||profile==='wasm'){
+  workers.set('rs',external(process.execPath,'wasm-turn.mjs','counter.wasm'));
+}
+const min=-(1n<<63n), max=(1n<<63n)-1n, cap=1000000000n;
+const cases=[];
+for(const [count,limit,delta] of [[0n,min,0n],[0n,max,1n],[100n,-400n,100n],
+  [cap-1n,0n,1n],[cap,1000n,0n],[0n,10n,cap],[cap,1000n,1n],[-1n,0n,0n],
+  [cap+1n,0n,0n],[1n,0n,min],[1n,0n,max],[1n,0n,-1n]]){
+  const ok=count>=0n && delta>=0n && count+delta<=cap;
+  cases.push([Buffer.concat([snapshot(count,limit),word(delta)]),ok?snapshot(count+delta,limit):null]);
+}
+const frame=Buffer.concat([snapshot(200n,1000n),word(1n)]);
+for(let i=0;i<45;i++){const b=Buffer.from(frame);b[i]^=1;cases.push([b,null]);}
+for(const i of [0,8,9,17,19,28]){const b=Buffer.from(frame);b[i]^=1;cases.push([checksum(b),null]);}
+cases.push([frame.subarray(0,52),null],[Buffer.concat([frame,Buffer.of(0)]),null]);
+const frames={},pairs=[];
+for(const [name,turn] of workers){
+  for(const [i,[input,want]] of cases.entries()){
+    const got=turn(Buffer.from(input));
+    assert.deepEqual(got,want,name+' case '+i);
+    frames[name]=(frames[name]??0)+1;
+  }
+  console.log('PASS '+name+' '+cases.length+' shared frames');
+}
+for(const [from,produce] of workers)for(const [to,consume] of workers){
+  const state=produce(Buffer.concat([snapshot(99n,-42n),word(1n)]));
+  assert.deepEqual(state,snapshot(100n,-42n),from+' produced an invalid checkpoint');
+  const next=consume(Buffer.concat([state,word(7n)]));
+  assert.deepEqual(next,snapshot(107n,-42n),from+' -> '+to);
+  pairs.push(from+'->'+to);
+}
+console.log(JSON.stringify({...coverage(profile,frames,pairs),source:'scalar-adapter',fullGuestAOT:'NOT_EXECUTED'}));
+console.log('PASS '+workers.size**2+' ordered checkpoint pairs');
