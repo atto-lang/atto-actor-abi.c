@@ -8,10 +8,23 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
 
-const [root,profile]=process.argv.slice(2);
-const {compile_durable_counter_image}=await import(pathToFileURL(root+'/src/durable-counter-image.mjs'));
-const image=compile_durable_counter_image(inputs.upgraded);
-const js=await import('data:text/javascript;base64,'+Buffer.from(image.module_source).toString('base64'));
+const [root,profile,variant]=process.argv.slice(2);
+const guarded=variant==='guarded';
+assert(variant===undefined || (guarded && profile==='all'));
+const load=code=>import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+const checkpoint=readFileSync(new URL('Checkpoint.atto',import.meta.url),'utf8');
+async function buildJs(){
+  if(guarded){
+    const compiler=await import(pathToFileURL(root+'/src/transpile-worker.mjs'));
+    const transition=compiler.compile_durable_counter_actor_v1(inputs.block).module_source;
+    const codec=compiler.compile_durable_scalar_codec_v1(checkpoint).module_source;
+    return [{...await load(codec),...await load(transition)},JSON.stringify([transition,codec])];
+  }
+  const {compile_durable_counter_image}=await import(pathToFileURL(root+'/src/durable-counter-image.mjs'));
+  const code=compile_durable_counter_image(inputs.upgraded).module_source;
+  return [await load(code),code];
+}
+const [js,jsArtifact]=await buildJs();
 const word=n=>{const b=Buffer.alloc(8);b.writeBigInt64LE(n);return b;};
 function checksum(b) {
   let h=0xcbf29ce484222325n;
@@ -66,14 +79,14 @@ function jvm(name,spec){
 }
 const full=profile==='all'||profile==='seven';
 assert(['native','jvm','all','seven','forge','wasm','split'].includes(profile));
-add('js','node-module',javascript,image.module_source);
+add('js','node-module',javascript,jsArtifact);
 binary('forge','native-cpp','./forge-turn');
 if(full||profile==='native'||profile==='jvm')binary('cranelift','native-object','./cl-turn');
 if(profile!=='native'){
   binary('llvm','native-object','./native-turn');
   jvm('java',direct('.'));
 }
-if(profile==='all'||profile==='split')jvm('graal',truffle('.'));
+if(profile==='all'||profile==='split')jvm('graal',truffle('.',guarded));
 if(full)binary('net','nativeaot','./net-turn');
 if(full||profile==='wasm'){
   add('rs','node-wasm',external(process.execPath,'wasm-turn.mjs','counter.wasm'),readFileSync('counter.wasm'));
@@ -106,5 +119,7 @@ for(const [from,produce] of workers)for(const [to,consume] of workers){
   assert.deepEqual(next,snapshot(107n,-42n),from+' -> '+to);
   pairs.push(from+'->'+to);
 }
-console.log(JSON.stringify({...coverage(profile,frames,pairs,modes),artifacts,brokerSourceSha256:hash(inputs.transition)}));
+const sources=guarded ? {variant,actorSha256:hash(inputs.block),checkpointSha256:hash(checkpoint),
+  rustCheckpointCodec:'host-adapter'} : {brokerSourceSha256:hash(inputs.transition)};
+console.log(JSON.stringify({...coverage(profile,frames,pairs,modes),artifacts,...sources}));
 console.log('PASS '+workers.size**2+' ordered checkpoint pairs');
