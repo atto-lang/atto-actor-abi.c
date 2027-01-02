@@ -32,6 +32,7 @@ test('reject dropped, duplicated, relabelled and malformed compiler entries',()=
     rows=>rows.find(r=>r.name==='rs').name='rust',
     rows=>rows.find(r=>r.name==='mini').status='required',
     rows=>rows.find(r=>r.name==='net').commit='main',
+    rows=>rows.find(r=>r.name==='graal').commit=rows.find(r=>r.name==='java').commit,
     rows=>rows[0].passed=true
   ]){
     const copy=structuredClone(registry);
@@ -44,11 +45,18 @@ test('only exact per-worker frame counts and directed pairs qualify',()=>{
   const names=registry.filter(r=>r.status==='required').map(r=>r.name);
   const frames=Object.fromEntries(names.map(n=>[n,65]));
   const pairs=names.flatMap(a=>names.map(b=>a+'->'+b));
-  assert.equal(coverage('all',frames,pairs).pairs.length,49);
-  assert.throws(()=>coverage('all',{...frames,java:64},pairs));
-  assert.throws(()=>coverage('all',frames,pairs.slice(1)));
-  assert.throws(()=>coverage('all',frames,pairs.with(0,pairs[1])));
-  assert.throws(()=>coverage('forge',frames,pairs));
-  delete frames.net;
-  assert.throws(()=>coverage('all',frames,pairs));
+  const modes={js:'node-module',llvm:'native-object',forge:'native-cpp',net:'nativeaot',
+    rs:'node-wasm',cranelift:'native-object',java:'direct-jvm-jar',graal:'truffle-jvm-interpreter-only'};
+  const result=coverage('all',frames,pairs,modes);
+  assert.equal(result.pairs.length,64);
+  assert.equal(Object.values(result.frames).reduce((a,b)=>a+b),520);
+  assert.equal(result.fullGuestAOT,'NOT_EXECUTED');
+  assert.throws(()=>coverage('all',frames,pairs,{...modes,graal:modes.java}));
+  assert.throws(()=>coverage('all',frames,pairs,{...modes,java:modes.graal}));
+  assert.throws(()=>coverage('all',{...frames,java:64},pairs,modes));
+  assert.throws(()=>coverage('all',frames,pairs.slice(1),modes));
+  assert.throws(()=>coverage('all',frames,pairs.with(0,pairs[1]),modes));
+  assert.throws(()=>coverage('forge',frames,pairs,modes));
+  delete frames.graal;
+  assert.throws(()=>coverage('all',frames,pairs,modes));
 });

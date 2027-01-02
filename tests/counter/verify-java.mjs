@@ -11,7 +11,7 @@ function run(input,want){
   let r=spawnSync('java',['-cp','.','JavaTurn'],{input});
   assert.equal(r.signal,null);assert(!r.error);
   if(want){assert.equal(r.status,0,r.stderr.toString());assert.deepEqual(r.stdout,want)}
-  else {assert.equal(r.status,1);assert.equal(r.stdout.length,0);assert.match(r.stderr.toString(),/IllegalArgumentException/)}
+  else {assert([64,65].includes(r.status));assert.equal(r.stdout.length,0);assert.equal(r.stderr.length,0)}
 }
 const a=state(202n,1000n);
 run(Buffer.concat([a,bytes(0n)]),a);

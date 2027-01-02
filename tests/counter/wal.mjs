@@ -1,3 +1,4 @@
+import {direct,truffle} from './jvm-workers.mjs';
 import {inputs} from './adapter.mjs';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
@@ -130,8 +131,10 @@ const staleID=9001;
 if (phase==='handoff' || phase.startsWith('owner-')) {
   images[3]=worker(dir+'/native-turn',[],['native-turn']);
   images[4]=images[2];
-  images[5]=worker('java',['-cp',dir,'JavaTurn'],
-    ['AttoDurableCounterV1.class','AttoDurableScalarV1.class','JavaTurn.class']);
+  const jvm=spec=>worker(spec.command,spec.args,spec.files);
+  images[5]=jvm(direct(dir));
+  const split=process.env.ATTO_GRAAL_ROOT;
+  if(split)images[14]=jvm(truffle(dir));
   images[6]=images[2];
   const extra=process.env.ATTO_NET_WORKER;
   if(extra) {
@@ -157,9 +160,11 @@ if (phase==='handoff' || phase.startsWith('owner-')) {
   const restarted=activation(3,4);
   const returned=activation(4,5);
   const java=activation(5,6);
-  const final=activation(6,7);
-  const net=extra && activation(7,8);
-  const home=extra && activation(8,9);
+  const graal=split && activation(14,java.epoch+1);
+  const priorJvm=graal||java;
+  const final=activation(6,priorJvm.epoch+1);
+  const net=extra && activation(7,final.epoch+1);
+  const home=extra && activation(8,final.epoch+2);
   const last=extra?home:final;
   const wasmOwner=wasm && activation(9,last.epoch+1);
   const jsAgain=wasm && activation(10,last.epoch+2);
@@ -211,9 +216,15 @@ if (phase==='handoff' || phase.startsWith('owner-')) {
     crash();
   } else if(phase==='owner-java') {
     claim(owned(returned),5);
-    for(let i=302;i<=400;i++) assert.equal(turn(i,1,'',{},java),i);
+    for(let i=302;i<=(split?399:400);i++) assert.equal(turn(i,1,'',{},java),i);
+  } else if(phase==='owner-graal') {
+    assert(split);
+    claim(owned(java),14);
+    assert.equal(turn(399,1,'',{},graal),399);
+    assert.throws(()=>turn(399,2,'',{},graal),/conflicting retry/);
+    turn(400,1,'after',{},graal);
   } else if(phase==='owner-finish') {
-    claim(owned(java),6);
+    claim(owned(priorJvm),6);
     for(let i=1;i<=400;i++) assert.equal(turn(i,1,'',{},final),i);
     assert.equal(turn(401,1,'',{},final),401);
   } else if(phase==='owner-extra') {
@@ -257,8 +268,14 @@ if (phase==='handoff' || phase.startsWith('owner-')) {
     for(const old of [initial,restarted]) assert.throws(()=>turn(staleID,1,'',{},old),/stale owner/);
     assert.equal(turn(301,1,'',{},returned),301);
     child('owner-java');
-    assert.equal(owned(java).rev,400);
+    if(split){
+      assert.equal(owned(java).rev,399);
+      child('owner-graal','SIGKILL');
+      assert.throws(()=>turn(399,1,'',{},java),/stale owner/);
+    }
+    assert.equal(owned(priorJvm).rev,400);
     child('owner-finish');
+    if(split)assert.throws(()=>turn(400,1,'',{},graal),/stale owner/);
     for(const old of [returned,java]) assert.throws(()=>turn(staleID,1,'',{},old),/stale owner/);
     if(extra) {
       child('owner-extra');
@@ -289,6 +306,10 @@ if (phase==='handoff' || phase.startsWith('owner-')) {
       assert(extra && wasm && pair);
       assert.equal(total,408);
     }
+    if(process.env.ATTO_REQUIRE_EIGHT_GUESTS==='1'){
+      assert(split && extra && wasm && pair);
+      assert.equal(total,408);
+    }
     const end=owned(extended?back:beforePair);
     assert.equal(end.rev,total);
     assert.deepEqual(end.values,[BigInt(total),1000n]);
@@ -298,7 +319,7 @@ if (phase==='handoff' || phase.startsWith('owner-')) {
     }
     assert.equal(db.prepare('SELECT count(*) AS n FROM receipts JOIN outbox USING(id) WHERE id=reply AND reply=value AND delta=1').get().n,total);
     assert.equal(db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
-    console.log('PASS JS → LLVM → JS → JVM → JS, fenced restart and two claim crashes;',total,'commits',extra?'(external worker enabled)':'',wasm?'(Rust/Wasm round trip)':'',pair?'(Forge → Cranelift → JS)':extended?'(Forge → JS)':'');
+    console.log('PASS JS → LLVM → JS → Java →',split?'Truffle → JS':'JS','fenced restart and two claim crashes;',total,'commits',extra?'(external worker enabled)':'',wasm?'(Rust/Wasm round trip)':'',pair?'(Forge → Cranelift → JS)':extended?'(Forge → JS)':'');
   }
 } else {
   const gen=phase==='first'?1:2;

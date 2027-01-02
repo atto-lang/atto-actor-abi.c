@@ -1,5 +1,8 @@
 import {inputs} from './adapter.mjs';
 // One independent binary oracle for every worker. No fallback on a missing worker.
+import {direct,truffle} from './jvm-workers.mjs';
+import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
 import {coverage} from './coverage.mjs';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
@@ -40,26 +43,40 @@ function external(command,...args){
     assert.equal(r.signal,null);
     if(r.status===0)return r.stdout;
     assert.equal(r.stdout.length,0);
-    const codes=command==='./net-turn'?[1,3,4,6,7]:
-      command===process.execPath?[64,65]:command==='java'?[1]:[1,2,3,4];
+    const codes=command==='./net-turn'?[64,65]:
+      command===process.execPath||command==='java'?[64,65]:[1,2,3,4];
     assert(codes.includes(r.status),'unexpected exit '+r.status+' from '+command);
-    if(command==='java')assert.match(r.stderr.toString(),/IllegalArgumentException/);
+
     if(command===process.execPath)assert.equal(r.stderr.length,0);
     return null;
   };
 }
-const workers=new Map([['js',javascript],['forge',external('./forge-turn')]]);
-assert(['native','jvm','all','forge','wasm'].includes(profile));
-if(profile!=='forge' && profile!=='wasm')workers.set('cranelift',external('./cl-turn'));
-if(profile!=='native') {
-  workers.set('llvm',external('./native-turn'));
-  workers.set('java',external('java','-cp','.','JavaTurn'));
+const workers=new Map(), modes={},artifacts={};
+const hash=b=>createHash('sha256').update(b).digest('hex');
+function add(name,mode,fn,artifact){
+  workers.set(name,fn);
+  modes[name]=mode;
+  artifacts[name]=hash(artifact);
 }
-if(profile==='all'){
-  workers.set('net',external('./net-turn'));
+function binary(name,mode,path){
+  add(name,mode,external(path),readFileSync(path));
 }
-if(profile==='all'||profile==='wasm'){
-  workers.set('rs',external(process.execPath,'wasm-turn.mjs','counter.wasm'));
+function jvm(name,spec){
+  add(name,spec.mode,external(spec.command,...spec.args),readFileSync(spec.files[0]));
+}
+const full=profile==='all'||profile==='seven';
+assert(['native','jvm','all','seven','forge','wasm','split'].includes(profile));
+add('js','node-module',javascript,image.module_source);
+binary('forge','native-cpp','./forge-turn');
+if(full||profile==='native'||profile==='jvm')binary('cranelift','native-object','./cl-turn');
+if(profile!=='native'){
+  binary('llvm','native-object','./native-turn');
+  jvm('java',direct('.'));
+}
+if(profile==='all'||profile==='split')jvm('graal',truffle('.'));
+if(full)binary('net','nativeaot','./net-turn');
+if(full||profile==='wasm'){
+  add('rs','node-wasm',external(process.execPath,'wasm-turn.mjs','counter.wasm'),readFileSync('counter.wasm'));
 }
 const min=-(1n<<63n), max=(1n<<63n)-1n, cap=1000000000n;
 const cases=[];
@@ -89,5 +106,5 @@ for(const [from,produce] of workers)for(const [to,consume] of workers){
   assert.deepEqual(next,snapshot(107n,-42n),from+' -> '+to);
   pairs.push(from+'->'+to);
 }
-console.log(JSON.stringify({...coverage(profile,frames,pairs),source:'scalar-adapter',fullGuestAOT:'NOT_EXECUTED'}));
+console.log(JSON.stringify({...coverage(profile,frames,pairs,modes),artifacts,brokerSourceSha256:hash(inputs.transition)}));
 console.log('PASS '+workers.size**2+' ordered checkpoint pairs');
