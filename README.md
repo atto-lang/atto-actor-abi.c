@@ -272,7 +272,7 @@ interpreter cannot certify sealed, fully AOT guest execution.
 [Broker.atto](tests/counter/Broker.atto) is byte-identical to the pinned
 [platform broker fixture](https://github.com/atto-lang/atto-platform-conformance/blob/d0aae7c2d9245264738730b578eb057f4f9a036c/fixtures/actors/persistence/durable_counter_broker_v1.atto).
 The broker profile has one guarded increment. All eight compilers must reject
-the ten source mutations in [denials.mjs](tests/counter/denials.mjs),
+the ten common mutations and one additional undeclared field in [denials.mjs](tests/counter/denials.mjs),
 including direct state access and writing through a read guard. A crash,
 timeout, missing diagnostic or published guest fails the test.
 The two-field checkpoint has its own schema. The harness reads literal

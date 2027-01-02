@@ -13,13 +13,14 @@ const {compile_durable_counter_actor_v1:compile}=await import(pathToFileURL(root
 const source=inputs.transition;
 assert.equal(compile(source).guest_abi,'atto.js.durable.counter.v1');
 const guard='self.handle_state(critical-write |s| -> { s.count = s.count + mail.value; });';
-// Same ten mutations as the shared durable-counter-compiler-parity test.
+// Keep the ten shared mutations, plus a wrong field that is not a type keyword.
 const cases=[
   ['volatile',source.replace('durable actor','actor')],
   ['initial',source.replace('= 0;','= 1;')],
   ['operation',source.replace('s.count + mail.value','s.count - mail.value')],
   ['mail-type',source.replace('ActorMail<int>','ActorMail<bool>')],
   ['field',source.replace('s.count =','s.unknown =')],
+  ['undeclared',source.replace('s.count =','s.other =')],
   ['extra',source.replace('+ mail.value;','+ mail.value; s.count = 0;')],
   ['read-write',source.replace('critical-write','critical-read')],
   ['direct',source.replace(guard,'self.count = self.count + mail.value;')],
@@ -64,6 +65,11 @@ for(const [id,bad] of cases){
       assert.equal(r.status,name==='forge'?2:1,label);
       assert.equal(r.stdout,'',label);
       let diagnostic=direct?sealed:abi;
+      // The pinned .NET lexer stops at the reserved type name in s.unknown.
+      // The s.other mutation above must reach the Counter-specific check.
+      if(name==='net' && id==='field'){
+        diagnostic=/^oresnet: any\/unknown requires tagged opaque-value ABI and Native AOT runtime descriptors\s*$/;
+      }
       if(name==='rs'){
         diagnostic=({'read-write':/\bE_STATE_BORROW\b/,'direct-read':/\bE_STATE_ACCESS\b/})[id]??abi;
       }

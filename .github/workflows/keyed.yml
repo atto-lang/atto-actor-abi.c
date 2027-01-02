@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.java
-          ref: 8ef545edff3f4fec6e5872f8f54728e6f420af9c
+          ref: 4f49252737ff8cde6718c15742462aeb7772b1fd
           path: deps/atto-source.java
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -33,6 +33,6 @@ jobs:
       - name: Pass one SQLite database from Java to NativeAOT and back
         run: |
           set -euo pipefail
-          test "$(git -C deps/atto-source.java rev-parse HEAD)" = 8ef545edff3f4fec6e5872f8f54728e6f420af9c
+          test "$(git -C deps/atto-source.java rev-parse HEAD)" = 4f49252737ff8cde6718c15742462aeb7772b1fd
           test "$(git -C deps/atto-source.net rev-parse HEAD)" = 660cefa4918d9866699065d1bf31ec16f1ba5dcc
           sh tests/keyed/run.sh "$PWD/deps/atto-source.java" "$PWD/deps/atto-source.net"

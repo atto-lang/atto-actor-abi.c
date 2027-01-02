@@ -110,7 +110,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.java
-          ref: 8ef545edff3f4fec6e5872f8f54728e6f420af9c
+          ref: 4f49252737ff8cde6718c15742462aeb7772b1fd
           path: deps/atto-source.java
           persist-credentials: false
           sparse-checkout: |
@@ -118,7 +118,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.graal
-          ref: 18d8b078417c02a9d6b598af4ad8ab22d54236a5
+          ref: 93aa155d9bf7b91629c515588e8b8d0e4dff7117
           path: deps/atto-source.graal
           persist-credentials: false
           sparse-checkout: |
@@ -143,7 +143,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.java
-          ref: 8ef545edff3f4fec6e5872f8f54728e6f420af9c
+          ref: 4f49252737ff8cde6718c15742462aeb7772b1fd
           path: deps/atto-source.java
           persist-credentials: false
           sparse-checkout: |
@@ -151,7 +151,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.graal
-          ref: 18d8b078417c02a9d6b598af4ad8ab22d54236a5
+          ref: 93aa155d9bf7b91629c515588e8b8d0e4dff7117
           path: deps/atto-source.graal
           persist-credentials: false
           sparse-checkout: |
