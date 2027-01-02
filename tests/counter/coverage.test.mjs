@@ -61,3 +61,18 @@ test('only exact per-worker frame counts and directed pairs qualify',()=>{
   delete frames.graal;
   assert.throws(()=>coverage('all',frames,pairs,modes));
 });
+
+test('guarded workflow verifies a separate revision and tree per required compiler',()=>{
+  const file=readFileSync(new URL('../../.github/workflows/guarded.yml',import.meta.url),'utf8');
+  const checkouts=file.split('      - uses: ').filter(part=>part.includes('repository: atto-lang/atto-source.'));
+  const names=[];
+  for(const part of checkouts){
+    const [,name,ref]=part.match(/repository: atto-lang\/atto-source\.(\S+)\s+ref: ([a-f0-9]{40})\s/);
+    assert(part.includes('path: deps/atto-source.'+name+'\n'));
+    assert(part.includes('test "$(git rev-parse HEAD)" = '+ref+'\n'));
+    assert.match(part,/test "\$\(git rev-parse HEAD\^\{tree\}\)" = [a-f0-9]{40}\s/);
+    assert(part.includes('persist-credentials: false'));
+    names.push(name);
+  }
+  assert.deepEqual(names.sort(),registry.filter(r=>r.status==='required').map(r=>r.name).sort());
+});

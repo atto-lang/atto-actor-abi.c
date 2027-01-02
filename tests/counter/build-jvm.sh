@@ -5,6 +5,8 @@ src=$(cd "$(dirname "$0")" && pwd)
 root=${1:?compiler checkout}
 kind=${2:?java or graal}
 case "$kind" in java|graal) ;; *) exit 2 ;; esac
+shift 2
+case "$*" in ''|guarded) ;; *) exit 2 ;; esac
 mkdir -p "compiler-$kind/source"
 ln -s "$root/src/main/java/dev" "compiler-$kind/source/dev"
 javac_main(){
@@ -12,7 +14,7 @@ javac_main(){
 }
 javac_main -sourcepath "compiler-$kind/source" -d "compiler-$kind" "$src/Emit.java"
 if [ "$kind" = java ]; then
-  java -cp compiler-java Emit "$src"
+  java -cp compiler-java Emit "$src" "$@"
   javac_main -d . AttoDurableScalarV1.java AttoDurableCounterV1.java \
     "$src/Restore.java" "$src/JavaTurn.java" "$src/CounterFrame.java"
   # A JRE with the compiler module may not ship the jar launcher.
@@ -20,7 +22,7 @@ if [ "$kind" = java ]; then
     JavaTurn.class CounterFrame.class AttoDurableScalarV1.class AttoDurableCounterV1.class
 else
   mkdir -p graal
-  (cd graal && java -cp ../compiler-graal Emit "$src" codec-only)
+  (cd graal && java -cp ../compiler-graal Emit "$src" "$@" codec-only)
   if [ -z "${ATTO_TRUFFLE_CP:-}" ]; then
     mvn -q -B -ntp -f "$root/pom.xml" dependency:build-classpath -Dmdep.includeScope=runtime \
       -Dmdep.outputFile="$PWD/truffle.cp"

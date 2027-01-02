@@ -10,11 +10,35 @@ import {truffle} from './jvm-workers.mjs';
 
 const [root,...names]=process.argv.slice(2);
 const {compile_durable_counter_actor_v1:compile}=await import(pathToFileURL(root+'/src/transpile-worker.mjs'));
-const source=inputs.transition;
+const guarded=names[0]==='--guarded';
+if(guarded)names.shift();
+const source=guarded?inputs.block:inputs.transition;
+const actor=guarded?'Counter.atto':'Broker.atto';
+const schema=guarded?'Checkpoint.atto':'BrokerSchema.atto';
+const codec=guarded?readFileSync(new URL(schema,import.meta.url),'utf8'):inputs.codec;
 assert.equal(compile(source).guest_abi,'atto.js.durable.counter.v1');
 const guard='self.handle_state(critical-write |s| -> { s.count = s.count + mail.value; });';
 // Keep the ten shared mutations, plus a wrong field that is not a type keyword.
-const cases=[
+const cases=guarded?[
+  ['volatile',source.replace('durable actor','actor')],
+  ['persistent',source.replace('durable actor','persistent actor')],
+  ['initial',source.replace('count: 0','count: 1')],
+  ['mail-type',source.replace('ActorMail<int>','ActorMail<bool>')],
+  ['undeclared',source.replace('s.count','s.other')],
+  ['extra',source.replace('mail.value;', 'mail.value; set s.count += mail.value;')],
+  ['read_guard_write',source.replace('critical-write','critical-read')],
+  ['direct_field',source.replace('s.count','self.count')],
+  ['direct_read',source.replace('+=','<- self.count +')],
+  ['missing_write_effect',source.replace(' using state.write','')],
+  ['read_effect',source.replace('state.write','state.read')],
+  ['return_arrow',source.replace('): void',') -> void')],
+  ['implicit',source.replace('set ','')],
+  ['assignment',source.replace('+=','= s.count +')],
+  ['split_add',source.replace('+=','+ =')],
+  ['split_arrow',source.replace('+=','< - s.count +')],
+  ['await_inside_guard',source.replace('mail.value;', 'mail.value; await work();')],
+  ['state_view_escape',source.replace('mail.value;', 'mail.value; return s;')],
+]:[
   ['volatile',source.replace('durable actor','actor')],
   ['initial',source.replace('= 0;','= 1;')],
   ['operation',source.replace('s.count + mail.value','s.count - mail.value')],
@@ -29,19 +53,19 @@ const cases=[
 ];
 const env=process.env;
 const commands={
-  llvm:[resolve('emit'),'Broker.atto','BrokerSchema.atto'],
-  java:['java','-cp',resolve('compiler-java'),'Emit','.'],
-  forge:[env.FORGE_SCALAR,'--durable-counter-actor-v1','Broker.atto','-o','out.cpp'],
-  cranelift:[env.ATTO_CRANELIFT_COMPILER,'emit-durable-counter-object','Broker.atto'],
-  rs:[resolve('rust/debug/attoc'),'--durable-counter-actor-v1','Broker.atto','-o','out.wasm'],
-  net:[env.ATTO_NET_COMPILER,'emit-durable-counter-v1','Broker.atto','--out','out.cs']
+  llvm:[resolve('emit'),actor,schema],
+  java:['java','-cp',resolve('compiler-java'),'Emit','.',...(guarded?['guarded']:[])],
+  forge:[env.FORGE_SCALAR,'--durable-counter-actor-v1',actor,'-o','out.cpp'],
+  cranelift:[env.ATTO_CRANELIFT_COMPILER,'emit-durable-counter-object',actor],
+  rs:[resolve('rust/debug/attoc'),'--durable-counter-actor-v1',actor,'-o','out.wasm'],
+  net:[env.ATTO_NET_COMPILER,'emit-durable-counter-v1',actor,'--out','out.cs']
 };
 if(names.includes('graal')){
   const {command,args}=truffle(process.cwd());
-  commands.graal=[command,...args.slice(0,-1),'Broker.atto'];
+  commands.graal=[command,...args.slice(0,-1),actor];
 }
 assert.equal(new Set(names).size,names.length);
-if(env.ATTO_REQUIRE_EIGHT_GUESTS==='1'){
+if(guarded||env.ATTO_REQUIRE_EIGHT_GUESTS==='1'){
   assert.deepEqual([...names].sort(),['cranelift','forge','graal','java','llvm','net','rs']);
 }
 const abi=/\bE_DURABLE_COUNTER_ACTOR_ABI\b/;
@@ -55,9 +79,9 @@ for(const [id,bad] of cases){
     assert(command,name+' compiler required');
     const cwd=mkdtempSync(resolve('denial-'));
     try{
-      writeFileSync(join(cwd,'Broker.atto'),bad);
-      writeFileSync(join(cwd,'Counter.atto'),inputs.block);
-      writeFileSync(join(cwd,'BrokerSchema.atto'),inputs.codec);
+      const files={[actor]:bad,[schema]:codec};
+      if(!guarded)files['Counter.atto']=inputs.block;
+      for(const [path,contents] of Object.entries(files))writeFileSync(join(cwd,path),contents);
       const r=spawnSync(command,args,{cwd,timeout:30000,maxBuffer:1<<20,encoding:'utf8'});
       const label=name+' '+id+' '+r.stderr;
       assert.ifError(r.error);
@@ -71,11 +95,15 @@ for(const [id,bad] of cases){
         diagnostic=/^oresnet: any\/unknown requires tagged opaque-value ABI and Native AOT runtime descriptors\s*$/;
       }
       if(name==='rs'){
-        diagnostic=({'read-write':/\bE_STATE_BORROW\b/,'direct-read':/\bE_STATE_ACCESS\b/})[id]??abi;
+        diagnostic=guarded ? ({
+          read_guard_write:/\bE_(STATE_BORROW|EFFECT)\b/,
+          await_inside_guard:/\bE_(STATE_BORROW|SUSPEND|EFFECT|DURABLE_COUNTER_ACTOR_ABI)\b/,
+          state_view_escape:/\bE_(STATE_BORROW|STATE_ACCESS|DURABLE_COUNTER_ACTOR_ABI)\b/,
+        })[id]??abi : ({'read-write':/\bE_STATE_BORROW\b/,'direct-read':/\bE_STATE_ACCESS\b/})[id]??abi;
       }
       assert.match(r.stderr,diagnostic,label);
-      assert.deepEqual(readdirSync(cwd).sort(),['Broker.atto','BrokerSchema.atto','Counter.atto'],label);
-      assert.equal(readFileSync(join(cwd,'Broker.atto'),'utf8'),bad,label);
+      assert.deepEqual(readdirSync(cwd).sort(),Object.keys(files).sort(),label);
+      for(const [path,contents] of Object.entries(files))assert.equal(readFileSync(join(cwd,path),'utf8'),contents,label);
     }finally{rmSync(cwd,{recursive:true,force:true});}
   }
 }

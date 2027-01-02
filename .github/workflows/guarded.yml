@@ -1,0 +1,205 @@
+name: Guarded durable Counter
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.24.0'
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-spec
+          ref: 667c3c16e4e50dd9229f9affd3c8ff59917bf516
+          path: contracts/atto-spec
+          persist-credentials: false
+          sparse-checkout: |
+            language
+            spec
+      - name: Verify atto-spec source
+        working-directory: contracts/atto-spec
+        run: |
+          test "$(git rev-parse HEAD)" = 667c3c16e4e50dd9229f9affd3c8ff59917bf516
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD HEAD^{tree}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-platform-conformance
+          ref: d5252922cccc62cddcd2e9a70edde9713f24cb3b
+          path: contracts/atto-platform-conformance
+          persist-credentials: false
+          sparse-checkout: |
+            contracts
+            fixtures/actor-attached-state-v1
+            fixtures/actors/persistence
+      - name: Verify atto-platform-conformance source
+        working-directory: contracts/atto-platform-conformance
+        run: |
+          test "$(git rev-parse HEAD)" = d5252922cccc62cddcd2e9a70edde9713f24cb3b
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD HEAD^{tree}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-common-source
+          ref: 57089615b61268a35836fdd147e6de3551429a43
+          path: contracts/atto-common-source
+          persist-credentials: false
+          sparse-checkout: |
+            contracts
+            src
+            stdlib
+            scripts
+            tests
+            formal
+            verification/formal
+      - name: Verify atto-common-source source
+        working-directory: contracts/atto-common-source
+        run: |
+          test "$(git rev-parse HEAD)" = 57089615b61268a35836fdd147e6de3551429a43
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD HEAD^{tree}
+      - name: Check state semantics and core, alloc, actor and std imports
+        run: |
+          ATTO_CONTRACTS="$PWD/contracts" node --test tests/counter/coverage.test.mjs tests/counter/adapter.test.mjs
+  guarded:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.24.0'
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          version: '25.3'
+          java-version: '25'
+          distribution: graalvm
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.java
+          ref: bde8efe210150f164302ce87c016b1d018322802
+          path: deps/atto-source.java
+          persist-credentials: false
+          sparse-checkout: |
+            src/main/java/dev/oreslang
+      - name: Verify atto-source.java source
+        working-directory: deps/atto-source.java
+        run: |
+          test "$(git rev-parse HEAD)" = bde8efe210150f164302ce87c016b1d018322802
+          test "$(git rev-parse HEAD^{tree})" = 37c387ed3803e01b4cc5809532a30c82cc9d7a84
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD HEAD^{tree}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.graal
+          ref: a76534f5983507472978f862feeb4f5e5475ae3c
+          path: deps/atto-source.graal
+          persist-credentials: false
+          sparse-checkout: |
+            src/main/java/dev/oreslang
+      - name: Verify atto-source.graal source
+        working-directory: deps/atto-source.graal
+        run: |
+          test "$(git rev-parse HEAD)" = a76534f5983507472978f862feeb4f5e5475ae3c
+          test "$(git rev-parse HEAD^{tree})" = 3b885f76531f856c8f089d2ac688da9c1f4c9f65
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD HEAD^{tree}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.js
+          ref: 4fae6f60ea60c5d32866ccb6f118cda341aa81d4
+          path: deps/atto-source.js
+          persist-credentials: false
+          sparse-checkout: |
+            src
+      - name: Verify atto-source.js source
+        working-directory: deps/atto-source.js
+        run: |
+          test "$(git rev-parse HEAD)" = 4fae6f60ea60c5d32866ccb6f118cda341aa81d4
+          test "$(git rev-parse HEAD^{tree})" = 8204fc7d59b010bd2b478c392c9613df9c942624
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD HEAD^{tree}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.llvm
+          ref: 32e8b6712c9f1097f93c419c1f8dfe9ec58c0169
+          path: deps/atto-source.llvm
+          persist-credentials: false
+          sparse-checkout: |
+            src/main/cpp/oreslang/backend
+            src/main/cpp/oreslang/frontend
+      - name: Verify atto-source.llvm source
+        working-directory: deps/atto-source.llvm
+        run: |
+          test "$(git rev-parse HEAD)" = 32e8b6712c9f1097f93c419c1f8dfe9ec58c0169
+          test "$(git rev-parse HEAD^{tree})" = 382c1a7a477cfea7bc9121c2bd8dc96bbe9b61da
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD HEAD^{tree}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.net
+          ref: 53a266285d9ae6eea395bbe528fc57e8986ebfe3
+          path: deps/atto-source.net
+          persist-credentials: false
+      - name: Verify atto-source.net source
+        working-directory: deps/atto-source.net
+        run: |
+          test "$(git rev-parse HEAD)" = 53a266285d9ae6eea395bbe528fc57e8986ebfe3
+          test "$(git rev-parse HEAD^{tree})" = deb7ad1ceae40d4b94da4ba723577ba98329c187
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD HEAD^{tree}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.cranelift
+          ref: 9610263424ade17de42ac18cef74d6aabb2c5794
+          path: deps/atto-source.cranelift
+          persist-credentials: false
+      - name: Verify atto-source.cranelift source
+        working-directory: deps/atto-source.cranelift
+        run: |
+          test "$(git rev-parse HEAD)" = 9610263424ade17de42ac18cef74d6aabb2c5794
+          test "$(git rev-parse HEAD^{tree})" = 4d2ca2c49f615e1a6c91435ca969fd5c7e51065f
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD HEAD^{tree}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.forge
+          ref: b28866a509d3c35bdec795555c1c527571ad1a5b
+          path: deps/atto-source.forge
+          persist-credentials: false
+      - name: Verify atto-source.forge source
+        working-directory: deps/atto-source.forge
+        run: |
+          test "$(git rev-parse HEAD)" = b28866a509d3c35bdec795555c1c527571ad1a5b
+          test "$(git rev-parse HEAD^{tree})" = d88da4f93315128ce0a06222b33912fd3693701e
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD HEAD^{tree}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.rs
+          ref: 5cf3ca88d472c1daa17cb8cc6874ff73f812056f
+          path: deps/atto-source.rs
+          persist-credentials: false
+      - name: Verify atto-source.rs source
+        working-directory: deps/atto-source.rs
+        run: |
+          test "$(git rev-parse HEAD)" = 5cf3ca88d472c1daa17cb8cc6874ff73f812056f
+          test "$(git rev-parse HEAD^{tree})" = 97c8f6ff35893b8a956cb5a24de1f18b45779cef
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD HEAD^{tree}
+      - name: Build all eight workers and check guarded checkpoint handoffs
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.97.0 --profile minimal
+          sh tests/counter/guarded.sh "$PWD/deps"
