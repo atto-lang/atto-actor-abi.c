@@ -1,0 +1,118 @@
+name: Live actor upgrades and ledger recovery
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-trials:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.llvm
+          ref: 32e8b6712c9f1097f93c419c1f8dfe9ec58c0169
+          path: llvm
+          persist-credentials: false
+      - name: Verify atto-source.llvm source
+        working-directory: llvm
+        run: |
+          test "$(git rev-parse HEAD)" = 32e8b6712c9f1097f93c419c1f8dfe9ec58c0169
+          test "$(git rev-parse HEAD^{tree})" = 382c1a7a477cfea7bc9121c2bd8dc96bbe9b61da
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD HEAD^{tree}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.cranelift
+          ref: 9610263424ade17de42ac18cef74d6aabb2c5794
+          path: cl
+          persist-credentials: false
+      - name: Verify atto-source.cranelift source
+        working-directory: cl
+        run: |
+          test "$(git rev-parse HEAD)" = 9610263424ade17de42ac18cef74d6aabb2c5794
+          test "$(git rev-parse HEAD^{tree})" = 4d2ca2c49f615e1a6c91435ca969fd5c7e51065f
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD HEAD^{tree}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.24.0'
+      - name: Build the two native compilers
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.97.0 --profile minimal
+          export CARGO_PROFILE_DEV_DEBUG=0
+          cargo +1.97.0 build --locked --manifest-path llvm/nominal-compiler/Cargo.toml --target-dir "$PWD/llvm/target" --bin atto-llvm
+          cargo +1.97.0 build --locked --manifest-path cl/Cargo.toml --bin orescranelift
+      - name: Run rollback, retained state and queued mail with sanitizers
+        working-directory: llvm
+        run: |
+          set -euo pipefail
+          node tests/general_actor_upgrade_trial_v1.mjs --compiler "$PWD/target/debug/atto-llvm" --carriers 1,2 --rounds 1 --sanitize 1
+      - name: Run a Cranelift program with LLVM upgrade images
+        working-directory: llvm
+        run: |
+          set -euo pipefail
+          test -x ../cl/target/debug/orescranelift
+          node tests/general_actor_upgrade_trial_v1.mjs --compiler "$PWD/../cl/target/debug/orescranelift" --emit emit-hosted-nominal-object-v1 --image-compiler "$PWD/target/debug/atto-llvm" --carriers 2 --rounds 1 --sanitize 0
+      - name: Run an LLVM program with Cranelift upgrade images
+        working-directory: llvm
+        run: |
+          set -euo pipefail
+          node tests/general_actor_upgrade_trial_v1.mjs --compiler "$PWD/target/debug/atto-llvm" --image-compiler "$PWD/../cl/target/debug/orescranelift" --image-emit emit-hosted-nominal-object-v1 --carriers 2 --rounds 1 --sanitize 0
+
+  mixed-ledger:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.llvm
+          ref: 0d3a263b3466f78f32c8b4d9346ed74a0d18f27b
+          path: llvm
+          persist-credentials: false
+      - name: Verify atto-source.llvm source
+        working-directory: llvm
+        run: |
+          test "$(git rev-parse HEAD)" = 0d3a263b3466f78f32c8b4d9346ed74a0d18f27b
+          test "$(git rev-parse HEAD^{tree})" = ba5e69f0becc37fd4711671197ae3a0c200e7f6c
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD HEAD^{tree}
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.net
+          ref: 35602fa060b990e8962db23ba992f13fa84b3899
+          path: net
+          persist-credentials: false
+      - name: Verify atto-source.net source
+        working-directory: net
+        run: |
+          test "$(git rev-parse HEAD)" = 35602fa060b990e8962db23ba992f13fa84b3899
+          test "$(git rev-parse HEAD^{tree})" = 3169a2d1a0338cb87124a3e3f9c9b6d50a0b0194
+          test -z "$(git status --porcelain)"
+          git rev-parse HEAD HEAD^{tree}
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.24.0'
+      - name: Build the saved actor compiler and CLR ledger fixtures
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.97.0 --profile minimal
+          CARGO_PROFILE_DEV_DEBUG=0 cargo +1.97.0 build --locked --manifest-path llvm/nominal-compiler/Cargo.toml --target-dir "$PWD/llvm/target" --bin atto-llvm
+          cd net
+          # Use the repository's build and negative checks up to the CLR build.
+          # Retain its generated ledger for the alternating host test.
+          bash -c '
+            set -euo pipefail
+            source <(sed "/^dotnet build .*Ledgers=/q" ci/test-durable-general-actors.sh)
+            cp -R "$work/clr" "$RUNNER_TEMP/ledger-host"
+          ' ci/test-durable-general-actors.sh
+          test -f "$RUNNER_TEMP/ledger-host/Ores.Net.DurableGeneralActors.dll"
+      - name: Alternate the hosts on one SQLite ledger after process kills
+        working-directory: llvm
+        run: |
+          set -euo pipefail
+          node tests/saved_actor_host_v1.mjs --compiler "$PWD/target/debug/atto-llvm" --sanitize 1 --carriers 1,4 --kills 20 --also "dotnet $RUNNER_TEMP/ledger-host/Ores.Net.DurableGeneralActors.dll"
