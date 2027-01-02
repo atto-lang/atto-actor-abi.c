@@ -15,30 +15,47 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-spec
-          ref: a37ca67490aa21c9ea5ccad0811dcfed49fb30c8
+          ref: 75b0328df56148b81bc1b3952dad79d97272622f
           path: contracts/atto-spec
           persist-credentials: false
           sparse-checkout: |
             language
+            spec
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-platform-conformance
-          ref: 6b01dac72960acd2431a21ccf738a595c20fff77
+          ref: d0aae7c2d9245264738730b578eb057f4f9a036c
           path: contracts/atto-platform-conformance
           persist-credentials: false
           sparse-checkout: |
             contracts
             fixtures/actor-attached-state-v1
+            fixtures/actors/persistence
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-common-source
-          ref: 62e56dff9f4d93e5fc30b145763f19939f8624b7
+          ref: 969ce2699bd4f6e24901e18c56b4b85bca3e6984
           path: contracts/atto-common-source
           persist-credentials: false
           sparse-checkout: |
             contracts
             src
             stdlib
+            scripts
+            tests
+            formal
+            verification/formal
+      - name: Verify shared deployment decisions and lease models
+        working-directory: contracts/atto-common-source
+        run: |
+          set -euo pipefail
+          node --test tests/hot-deploy-route.test.mjs tests/hot-deploy-lease.test.mjs tests/canary-control.test.mjs tests/deploy-receipt.test.mjs tests/deploy-upgrade.test.mjs tests/code-lease-guest-source.test.mjs
+          node formal/deployment-route-frame-lease-interleavings-v1.mjs > "$RUNNER_TEMP/lease-model.json"
+          node "$GITHUB_WORKSPACE/tests/counter/lease-model.mjs" "$RUNNER_TEMP/lease-model.json"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 verification/formal/code-lease-v1.smt2 > "$RUNNER_TEMP/lease-results"
+          test "$(paste -sd ' ' "$RUNNER_TEMP/lease-results")" = 'unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat'
       - run: node --test tests/counter/coverage.test.mjs tests/counter/adapter.test.mjs
         env:
           ATTO_CONTRACTS: ${{ github.workspace }}/contracts
@@ -75,6 +92,39 @@ jobs:
           test "$ledger" = "$(printf 'unsat\nunsat\nsat')"
           handoff=$(z3 proofs/handoff.smt2)
           test "$handoff" = "$(printf 'unsat\nsat\nunsat\nsat')"
+  jvm-modes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.24.0'
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          version: '25.3'
+          java-version: '25'
+          distribution: graalvm
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.java
+          ref: 4f49252737ff8cde6718c15742462aeb7772b1fd
+          path: deps/atto-source.java
+          persist-credentials: false
+          sparse-checkout: |
+            src/main/java/dev/oreslang
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.graal
+          ref: 93aa155d9bf7b91629c515588e8b8d0e4dff7117
+          path: deps/atto-source.graal
+          persist-credentials: false
+          sparse-checkout: |
+            src/main/java/dev/oreslang
+      - name: Exercise the optimizing JVM and both Native Images
+        run: sh tests/counter/verify-modes.sh
   recovery:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -85,57 +135,31 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24.24.0'
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
         with:
-          distribution: temurin
+          version: '25.3'
           java-version: '25'
+          distribution: graalvm
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.java
-          ref: 915c145b6aca2bb3f920b7c722ec57ca52dac276
+          ref: 4f49252737ff8cde6718c15742462aeb7772b1fd
           path: deps/atto-source.java
           persist-credentials: false
-          sparse-checkout-cone-mode: false
           sparse-checkout: |
-            /src/main/java/dev/oreslang/ast/Ast.java
-            /src/main/java/dev/oreslang/ast/ClosedRecurPlan.java
-            /src/main/java/dev/oreslang/ast/ConditionCaptures.java
-            /src/main/java/dev/oreslang/ast/CountedSelectCount.java
-            /src/main/java/dev/oreslang/ast/ScalarSwitchMask.java
-            /src/main/java/dev/oreslang/ast/StaticProxyHookEffectClosure.java
-            /src/main/java/dev/oreslang/ast/StaticProxySynthesis.java
-            /src/main/java/dev/oreslang/ast/TaskCaptureNames.java
-            /src/main/java/dev/oreslang/compiler/DurableCounterSourceV1.java
-            /src/main/java/dev/oreslang/compiler/DurableScalarSourceV1.java
-            /src/main/java/dev/oreslang/compiler/sql/SqlBindingPlanV1.java
-            /src/main/java/dev/oreslang/compiler/sql/SqlPipeParameterPlanV1.java
-            /src/main/java/dev/oreslang/compiler/sql/SqlQueryCheckerV1.java
-            /src/main/java/dev/oreslang/compiler/sql/SqlSchemaIdentityV1.java
-            /src/main/java/dev/oreslang/imports/ImportRules.java
-            /src/main/java/dev/oreslang/parser/ActorProtocolNominalResolverV1.java
-            /src/main/java/dev/oreslang/parser/ActorProtocolTypestateV1.java
-            /src/main/java/dev/oreslang/parser/ConfiguredSqlLiteralV1.java
-            /src/main/java/dev/oreslang/parser/ContextualIntLowering.java
-            /src/main/java/dev/oreslang/parser/FlatMachineTable.java
-            /src/main/java/dev/oreslang/parser/GroupedSpawnOptions.java
-            /src/main/java/dev/oreslang/parser/Lexer.java
-            /src/main/java/dev/oreslang/parser/LocalConstantPair.java
-            /src/main/java/dev/oreslang/parser/Parser.java
-            /src/main/java/dev/oreslang/parser/PipeTemplateText.java
-            /src/main/java/dev/oreslang/parser/PlacementSyntax.java
-            /src/main/java/dev/oreslang/parser/RawStringFence.java
-            /src/main/java/dev/oreslang/parser/SourceAdmissionV1.java
-            /src/main/java/dev/oreslang/parser/SqlSourceInspectionV1.java
-            /src/main/java/dev/oreslang/parser/TemplateBoundaries.java
-            /src/main/java/dev/oreslang/parser/TemplateLiterals.java
-            /src/main/java/dev/oreslang/parser/Token.java
-            /src/main/java/dev/oreslang/runtime/OresSymbol.java
-            /src/main/java/dev/oreslang/types/CheckedCallPlan.java
-            /src/main/java/dev/oreslang/types/PureEffectChecker.java
+            src/main/java/dev/oreslang
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.graal
+          ref: 93aa155d9bf7b91629c515588e8b8d0e4dff7117
+          path: deps/atto-source.graal
+          persist-credentials: false
+          sparse-checkout: |
+            src/main/java/dev/oreslang
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.llvm
-          ref: bce9f15ce579dda76314bf139a49451d107430ba
+          ref: eb6a87ba38d3586cd1331ca6ea54a3f2a403b2f9
           path: deps/atto-source.llvm
           persist-credentials: false
           sparse-checkout-cone-mode: false
@@ -145,19 +169,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.js
-          ref: 522f89fa9a1b7247d19c08d996f3adbb8ce1cf17
+          ref: 7c5227f8f6d9b8824ed4af727509b249ffc772b0
           path: deps/atto-source.js
           persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /src/transpile-worker.mjs
-            /src/actor-memory-group.mjs
-            /src/actor-state-counter.mjs
-            /src/bang-keyword-separator.mjs
-            /src/core-future-ownership.mjs
-            /src/result-int-parse-compiler.mjs
-            /src/durable-scalar-codec-v1.mjs
-            /src/durable-counter-image.mjs
+          sparse-checkout: src
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-polyglot-actors
@@ -181,21 +196,29 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.rs
-          ref: d6e0410978f8b58c5fd386caaa66a821bd877de2
+          ref: 4fc28aa1099ed50abb968af2c0b3e5e90091f9ed
           path: deps/atto-source.rs
           persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /Cargo.toml
-            /Cargo.lock
-            /src/
-            /stdlib/
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.net
-          ref: 7aac5efd68396d70a57a2dcf880a3c408bf36dd5
+          ref: 12bfb95c199df6d530700ae5dd8477cafec4f4ae
           path: deps/atto-source.net
           persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.forge
+          ref: 77bc44bdf8823aac5880d65aa3980351a463be89
+          path: deps/atto-source.forge
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.cranelift
+          ref: c0e2ad9649093d51755e94bff2b80d32eb0cdb9c
+          path: deps/atto-source.cranelift
+          persist-credentials: false
+      - name: Check eight compiler revisions
+        run: ATTO_COUNTER_DEPS="$PWD/deps" node --test tests/counter/coverage.test.mjs
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
         with:
           dotnet-version: '10.0.x'
@@ -203,32 +226,22 @@ jobs:
         working-directory: deps/atto-source.net
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 7aac5efd68396d70a57a2dcf880a3c408bf36dd5
+          test "$(git rev-parse HEAD)" = 12bfb95c199df6d530700ae5dd8477cafec4f4ae
           test -z "$(git status --porcelain)"
           sudo apt-get update -qq
           sudo apt-get install -y clang zlib1g-dev binutils
           dotnet publish compiler/Ores.Net.Compiler/Ores.Net.Compiler.csproj -c Release -r linux-x64 -o "$RUNNER_TEMP/net-compiler" -warnaserror
           export ATTO_NET_COMPILER="$RUNNER_TEMP/net-compiler/oresnet"
-          mkdir "$RUNNER_TEMP/net-guest"
-          export ATTO_NET_WORKER_OUT="$RUNNER_TEMP/net-guest/net-turn"
           bash verification/assert-linux-native-release.sh "$ATTO_NET_COMPILER"
           node verification/durable_counter_worker_nativeaot.mjs
-          test -x "$ATTO_NET_WORKER_OUT"
-          bash verification/assert-linux-native-release.sh "$ATTO_NET_WORKER_OUT"
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          repository: atto-lang/atto-source.forge
-          ref: b1a913f31c197f93472d07a30d6d4f9cf5c76d0d
-          path: deps/atto-source.forge
-          persist-credentials: false
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          repository: atto-lang/atto-source.cranelift
-          ref: ed9aaafc22b6d36e0fb4f732ad6a703029cd86a0
-          path: deps/atto-source.cranelift
-          persist-credentials: false
-      - name: Check seven compiler revisions
-        run: ATTO_COUNTER_DEPS="$PWD/deps" node --test tests/counter/coverage.test.mjs
+          src="$GITHUB_WORKSPACE/tests/counter"
+          build="$RUNNER_TEMP/net-src"
+          mkdir "$build"
+          cp "$src/NetTurn.cs" "$src/NetTurn.csproj" "$build"
+          "$ATTO_NET_COMPILER" emit-durable-counter-v1 "$src/Broker.atto" --out "$build/Transition.g.cs"
+          "$ATTO_NET_COMPILER" emit-durable-scalar-codec-v1 "$src/BrokerSchema.atto" --out "$build/Codec.g.cs"
+          dotnet publish "$build/NetTurn.csproj" -c Release -r linux-x64 -o "$RUNNER_TEMP/net-guest" -warnaserror
+          bash verification/assert-linux-native-release.sh "$RUNNER_TEMP/net-guest/net-turn"
       - name: Build Forge and Cranelift native emitters
         run: |
           set -euo pipefail
@@ -236,11 +249,14 @@ jobs:
           cmake --build "$RUNNER_TEMP/forge" --target forge_scalar --parallel 2
           rustup toolchain install 1.97.0 --profile minimal
           cargo +1.97.0 build --locked --manifest-path deps/atto-source.cranelift/Cargo.toml --target-dir "$RUNNER_TEMP/cl" --bin orescranelift
-      - name: Exercise all seven guest implementations
+      - name: Exercise eight independent Counter workers
         run: |
           set -euo pipefail
+          export ATTO_NET_COMPILER="$RUNNER_TEMP/net-compiler/oresnet"
           export ATTO_NET_WORKER="$RUNNER_TEMP/net-guest/net-turn"
-          export ATTO_REQUIRE_SEVEN_GUESTS=1
+          export ATTO_REQUIRE_EIGHT_GUESTS=1
+          export ATTO_GRAAL_ROOT="$PWD/deps/atto-source.graal"
+          export CARGO_PROFILE_DEV_DEBUG=0
           export FORGE_SCALAR="$RUNNER_TEMP/forge/forge_scalar"
           export ATTO_CRANELIFT_COMPILER="$RUNNER_TEMP/cl/debug/orescranelift"
           test -x "$ATTO_NET_WORKER"
@@ -260,15 +276,9 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.rs
-          ref: d6e0410978f8b58c5fd386caaa66a821bd877de2
+          ref: 4fc28aa1099ed50abb968af2c0b3e5e90091f9ed
           path: deps/atto-source.rs
           persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /Cargo.toml
-            /Cargo.lock
-            /src/
-            /stdlib/
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-common-source
@@ -297,29 +307,20 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.js
-          ref: 522f89fa9a1b7247d19c08d996f3adbb8ce1cf17
+          ref: 7c5227f8f6d9b8824ed4af727509b249ffc772b0
           path: deps/atto-source.js
           persist-credentials: false
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            /src/transpile-worker.mjs
-            /src/actor-memory-group.mjs
-            /src/actor-state-counter.mjs
-            /src/bang-keyword-separator.mjs
-            /src/core-future-ownership.mjs
-            /src/result-int-parse-compiler.mjs
-            /src/durable-scalar-codec-v1.mjs
-            /src/durable-counter-image.mjs
+          sparse-checkout: src
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.forge
-          ref: b1a913f31c197f93472d07a30d6d4f9cf5c76d0d
+          ref: 77bc44bdf8823aac5880d65aa3980351a463be89
           path: deps/atto-source.forge
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.cranelift
-          ref: ed9aaafc22b6d36e0fb4f732ad6a703029cd86a0
+          ref: c0e2ad9649093d51755e94bff2b80d32eb0cdb9c
           path: deps/atto-source.cranelift
           persist-credentials: false
       - name: Build Forge and Cranelift native emitters

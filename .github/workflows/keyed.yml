@@ -1,0 +1,38 @@
+name: Keyed Ledger handoff
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  keyed-handoff:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          version: '25.3'
+          java-version: '25'
+          distribution: graalvm
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.java
+          ref: 4f49252737ff8cde6718c15742462aeb7772b1fd
+          path: deps/atto-source.java
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.net
+          ref: 660cefa4918d9866699065d1bf31ec16f1ba5dcc
+          path: deps/atto-source.net
+          persist-credentials: false
+      - name: Pass one SQLite database from Java to NativeAOT and back
+        run: |
+          set -euo pipefail
+          test "$(git -C deps/atto-source.java rev-parse HEAD)" = 4f49252737ff8cde6718c15742462aeb7772b1fd
+          test "$(git -C deps/atto-source.net rev-parse HEAD)" = 660cefa4918d9866699065d1bf31ec16f1ba5dcc
+          sh tests/keyed/run.sh "$PWD/deps/atto-source.java" "$PWD/deps/atto-source.net"

@@ -1,6 +1,11 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")/../.."
+if [ "${ATTO_REQUIRE_EIGHT_GUESTS:-}" = 1 ]; then
+  : "${ATTO_GRAAL_ROOT:?absolute path to atto-source.graal}"
+  test -x "${ATTO_NET_COMPILER:?absolute path to the .NET compiler}"
+  export ATTO_REQUIRE_SEVEN_GUESTS=1
+fi
 if [ "${ATTO_REQUIRE_SEVEN_GUESTS:-}" = 1 ]; then
   export ATTO_REQUIRE_FIVE_GUESTS=1
   export ATTO_NATIVE_PAIR=1
@@ -26,9 +31,8 @@ if [ "$#" = 1 ]; then exit 0; fi
 [ "$#" = 3 ] || [ "$#" = 4 ] || exit 2
 src=$PWD/tests/counter
 cd "$d"
-node "$src/adapter.mjs"
 ${CXX:-c++} -std=c++20 -I"$2/src/main/cpp/oreslang/backend" "$src/emit.cpp" -o emit
-./emit
+./emit "$src/Broker.atto" "$src/BrokerSchema.atto"
 if command -v clang >/dev/null; then
   clang -c codec.ll transition.ll
 else
@@ -36,9 +40,10 @@ else
 fi
 ${CC:-cc} -std=c17 "$src/restore.c" codec.o transition.o -o restore
 ./restore <snapshot
-java -m jdk.compiler/com.sun.tools.javac.Main -sourcepath "$3/src/main/java" -d . "$src/Emit.java"
-java -cp . Emit
-java -m jdk.compiler/com.sun.tools.javac.Main -d . AttoDurableScalarV1.java AttoDurableCounterV1.java "$src/Restore.java" "$src/JavaTurn.java"
+sh "$src/build-jvm.sh" "$3" java
+if [ -n "${ATTO_GRAAL_ROOT:-}" ]; then
+  sh "$src/build-jvm.sh" "$ATTO_GRAAL_ROOT" graal
+fi
 java -cp . Restore <snapshot
 node "$src/verify-java.mjs"
 ${CC:-cc} -std=c17 -Wall -Wextra -Werror "$src/native-turn.c" codec.o transition.o -o native-turn
@@ -54,17 +59,29 @@ if [ "${ATTO_NATIVE_PAIR:-}" = 1 ] || [ "${ATTO_FORGE_ONLY:-}" = 1 ]; then
     fi
   else
     sh "$src/build-native.sh" "$FORGE_SCALAR"
-    if [ "$#" = 3 ]; then node "$src/parity.mjs" "$1" forge; fi
+    if [ "$#" = 3 ]; then
+      profile=forge
+      if [ -n "${ATTO_GRAAL_ROOT:-}" ]; then profile=split; fi
+      if [ "$profile" = split ]; then
+        node "$src/denials.mjs" "$1" llvm java graal forge
+      else
+        node "$src/denials.mjs" "$1" llvm java forge
+      fi
+      node "$src/parity.mjs" "$1" "$profile"
+    fi
   fi
 fi
 if [ "$#" = 4 ]; then
   cargo build --manifest-path "$4/Cargo.toml" --offline --locked --bin attoc --target-dir "$d/rust"
-  "$d/rust/debug/attoc" --durable-counter-actor-v1 "$PWD/scalar-counter.atto" -o "$d/counter.wasm"
+  "$d/rust/debug/attoc" --durable-counter-actor-v1 "$src/Broker.atto" -o "$d/counter.wasm"
   "$d/rust/debug/attoc" --durable-scalar-v1 "$src/Ledger.atto" -o "$d/ledger.wasm"
   cp "$src/wasm-turn.mjs" "$d/"
   node "$src/verify-wasm.mjs"
-  if [ "${ATTO_REQUIRE_SEVEN_GUESTS:-}" = 1 ]; then
+  if [ "${ATTO_REQUIRE_EIGHT_GUESTS:-}" = 1 ]; then
+    node "$src/denials.mjs" "$1" llvm java graal forge cranelift rs net
     node "$src/parity.mjs" "$1" all
+  elif [ "${ATTO_REQUIRE_SEVEN_GUESTS:-}" = 1 ]; then
+    node "$src/parity.mjs" "$1" seven
   elif [ "${ATTO_FORGE_ONLY:-}" = 1 ] && [ "${ATTO_NATIVE_PAIR:-}" != 1 ]; then
     node "$src/parity.mjs" "$1" wasm
   fi
