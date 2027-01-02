@@ -184,6 +184,17 @@ receipts, checks all four accounts against their snapshots and verifies that
 40,000 minor units remain. This covers local recovery only. Network delivery,
 distributed consensus and external outbox consumption are outside this test.
 
+### Keyed Ledger handoff between Java and .NET
+
+The [keyed job](.github/workflows/keyed.yml) uses its own compiler pins.
+Both runtimes load one [declared durable Ledger](tests/keyed/Ledger.atto)
+and take turns owning one SQLite file. Java commits a string, counter and
+Boolean flag. The .NET NativeAOT process must recognize the first receipt
+and append a Unicode message. Java then checks the saved schema, exact
+state bytes and second receipt before running a suspending third turn.
+The accumulated log exposes another startup, a duplicate or reordering.
+This is a sequential ownership test on a local database.
+
 ### Outbox delivery over loopback
 
 After the ledger test, a sender reads those same 120 receipts and sends
