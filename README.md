@@ -195,6 +195,25 @@ state bytes and second receipt before running a suspending third turn.
 The accumulated log exposes another startup, a duplicate or reordering.
 This is a sequential ownership test on a local database.
 
+### Live native upgrades and crash recovery
+
+Run [Live actor upgrades and ledger recovery](.github/workflows/live-actors.yml)
+manually on Linux. Each job verifies its own compiler revisions and trees.
+The tests use the actor hosts and fixtures in those compiler repositories.
+
+The native job runs the LLVM trial suite under AddressSanitizer and
+UndefinedBehaviorSanitizer with one and two scheduler threads. It then
+loads LLVM images in a Cranelift program and Cranelift images in an LLVM
+program. These trials cover retained state, migration failures, queued
+mail and rollback in live actors.
+
+The ledger job alternates an LLVM host and a .NET CLR host on one SQLite
+file through 20 process kills. Each host must make progress. For each key,
+the recovered count must include every acknowledged message and cannot
+exceed the attempted count. The check covers sequential crash recovery
+on a local filesystem. It makes no claim about power loss or simultaneous
+writers.
+
 ### Outbox delivery over loopback
 
 After the ledger test, a sender reads those same 120 receipts and sends
