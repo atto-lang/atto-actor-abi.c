@@ -96,9 +96,11 @@ for(const [id,bad] of cases){
       }
       if(name==='rs'){
         diagnostic=guarded ? ({
-          read_guard_write:/\bE_(STATE_BORROW|EFFECT)\b/,
-          await_inside_guard:/\bE_(STATE_BORROW|SUSPEND|EFFECT|DURABLE_COUNTER_ACTOR_ABI)\b/,
-          state_view_escape:/\bE_(STATE_BORROW|STATE_ACCESS|DURABLE_COUNTER_ACTOR_ABI)\b/,
+          read_guard_write:/\bE_EFFECT\b/,
+          direct_field:/\bE_STATE_ACCESS\b/,
+          direct_read:/\bE_STATE_ACCESS\b/,
+          await_inside_guard:/\bE_STATE_BORROW\b/,
+          state_view_escape:/\bE_ESCAPE\b/,
         })[id]??abi : ({'read-write':/\bE_STATE_BORROW\b/,'direct-read':/\bE_STATE_ACCESS\b/})[id]??abi;
       }
       assert.match(r.stderr,diagnostic,label);

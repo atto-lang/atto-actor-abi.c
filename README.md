@@ -282,9 +282,26 @@ fixtures and never rewrites a handler to access private storage.
 initialized state, an explicit write effect and a synchronous guarded
 `set` against [durable actors](https://github.com/atto-lang/atto-spec/blob/75b0328df56148b81bc1b3952dad79d97272622f/spec/22-persistent-actors-and-storage.md)
 and [guarded state](https://github.com/atto-lang/atto-spec/blob/75b0328df56148b81bc1b3952dad79d97272622f/language/actor-attached-state-and-lifecycle-v1.md).
-Java compares emitted source. Graal compares call targets on boundary inputs.
-This second spelling is qualified here only for Java and Graal. The
-restricted broker test does not exercise general actor scheduling.
+The [guarded workflow](.github/workflows/guarded.yml) pins a second set of
+compiler revisions. It compiles this one literal actor separately on JS,
+LLVM, Forge, Cranelift, Java, Graal, .NET and Rust/Wasm. Java runs direct
+generated classes. Graal executes an independent Truffle call target.
+Each worker must match 65 binary frames, and all 64 ordered checkpoint
+handoffs must preserve both the increment and the untouched limit. The
+[negative tests](tests/counter/denials.mjs) require 18 invalid inputs per
+compiler to fail with a diagnostic and no emitted artifact.
+
+[Checkpoint.atto](tests/counter/Checkpoint.atto) describes the broker's
+two-field envelope. Seven compilers generate its codec. The Rust/Wasm
+guest supplies the single-field descriptor and transition, and the host
+adapter validates and preserves the second field. This gate exercises
+the bounded transition and checkpoint interoperability only. The original
+broker job separately tests crash recovery and fenced publication.
+
+To run with the revisions and toolchains in the guarded workflow, place
+the eight compiler checkouts under one directory and run
+`sh tests/counter/guarded.sh /path/to/deps`. The workflow also verifies
+the compiler commits and Git trees before building.
 
 The [shared library rules](https://github.com/atto-lang/atto-common-source/blob/969ce2699bd4f6e24901e18c56b4b85bca3e6984/contracts/library-layers-v1.json)
 define four profiles. Core is allocation-free. Alloc adds explicit allocator

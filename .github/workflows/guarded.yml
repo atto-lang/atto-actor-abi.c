@@ -188,14 +188,14 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.rs
-          ref: 5cf3ca88d472c1daa17cb8cc6874ff73f812056f
+          ref: 6722adc2b0b8fb2a2449642a52502fea2d416492
           path: deps/atto-source.rs
           persist-credentials: false
       - name: Verify atto-source.rs source
         working-directory: deps/atto-source.rs
         run: |
-          test "$(git rev-parse HEAD)" = 5cf3ca88d472c1daa17cb8cc6874ff73f812056f
-          test "$(git rev-parse HEAD^{tree})" = 97c8f6ff35893b8a956cb5a24de1f18b45779cef
+          test "$(git rev-parse HEAD)" = 6722adc2b0b8fb2a2449642a52502fea2d416492
+          test "$(git rev-parse HEAD^{tree})" = f71399b5eca6e5d7d3357abb8cb92473ba0f2ac5
           test -z "$(git status --porcelain)"
           git rev-parse HEAD HEAD^{tree}
       - name: Build all eight workers and check guarded checkpoint handoffs
