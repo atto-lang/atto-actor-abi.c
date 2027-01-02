@@ -21,6 +21,7 @@ test('Counter compiler inventory and checkout revisions',()=>{
       const git=(...args)=>execFileSync('git',args,{cwd,encoding:'utf8'}).trim();
       assert.equal(git('rev-parse','--show-toplevel'),cwd);
       assert.equal(git('rev-parse','HEAD'),sha,name);
+      assert.equal(git('status','--porcelain'),'',name+' checkout modified');
     }
   }
 });

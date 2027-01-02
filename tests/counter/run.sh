@@ -3,6 +3,7 @@ set -eu
 cd "$(dirname "$0")/../.."
 if [ "${ATTO_REQUIRE_EIGHT_GUESTS:-}" = 1 ]; then
   : "${ATTO_GRAAL_ROOT:?absolute path to atto-source.graal}"
+  test -x "${ATTO_NET_COMPILER:?absolute path to the .NET compiler}"
   export ATTO_REQUIRE_SEVEN_GUESTS=1
 fi
 if [ "${ATTO_REQUIRE_SEVEN_GUESTS:-}" = 1 ]; then
@@ -61,6 +62,11 @@ if [ "${ATTO_NATIVE_PAIR:-}" = 1 ] || [ "${ATTO_FORGE_ONLY:-}" = 1 ]; then
     if [ "$#" = 3 ]; then
       profile=forge
       if [ -n "${ATTO_GRAAL_ROOT:-}" ]; then profile=split; fi
+      if [ "$profile" = split ]; then
+        node "$src/denials.mjs" "$1" llvm java graal forge
+      else
+        node "$src/denials.mjs" "$1" llvm java forge
+      fi
       node "$src/parity.mjs" "$1" "$profile"
     fi
   fi
@@ -72,6 +78,7 @@ if [ "$#" = 4 ]; then
   cp "$src/wasm-turn.mjs" "$d/"
   node "$src/verify-wasm.mjs"
   if [ "${ATTO_REQUIRE_EIGHT_GUESTS:-}" = 1 ]; then
+    node "$src/denials.mjs" "$1" llvm java graal forge cranelift rs net
     node "$src/parity.mjs" "$1" all
   elif [ "${ATTO_REQUIRE_SEVEN_GUESTS:-}" = 1 ]; then
     node "$src/parity.mjs" "$1" seven

@@ -41,6 +41,21 @@ jobs:
             contracts
             src
             stdlib
+            scripts
+            tests
+            formal
+            verification/formal
+      - name: Verify shared deployment decisions and lease models
+        working-directory: contracts/atto-common-source
+        run: |
+          set -euo pipefail
+          node --test tests/hot-deploy-route.test.mjs tests/hot-deploy-lease.test.mjs tests/canary-control.test.mjs tests/deploy-receipt.test.mjs tests/deploy-upgrade.test.mjs tests/code-lease-guest-source.test.mjs
+          node formal/deployment-route-frame-lease-interleavings-v1.mjs > "$RUNNER_TEMP/lease-model.json"
+          node "$GITHUB_WORKSPACE/tests/counter/lease-model.mjs" "$RUNNER_TEMP/lease-model.json"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends z3
+          z3 verification/formal/code-lease-v1.smt2 > "$RUNNER_TEMP/lease-results"
+          test "$(paste -sd ' ' "$RUNNER_TEMP/lease-results")" = 'unsat unsat unsat unsat unsat unsat unsat unsat sat sat sat'
       - run: node --test tests/counter/coverage.test.mjs tests/counter/adapter.test.mjs
         env:
           ATTO_CONTRACTS: ${{ github.workspace }}/contracts
@@ -77,6 +92,39 @@ jobs:
           test "$ledger" = "$(printf 'unsat\nunsat\nsat')"
           handoff=$(z3 proofs/handoff.smt2)
           test "$handoff" = "$(printf 'unsat\nsat\nunsat\nsat')"
+  jvm-modes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.24.0'
+      - uses: graalvm/setup-graalvm@27b360dbb857524eaf0b4c4cef364d38e5b4f173
+        with:
+          version: '25.3'
+          java-version: '25'
+          distribution: graalvm
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.java
+          ref: 8ef545edff3f4fec6e5872f8f54728e6f420af9c
+          path: deps/atto-source.java
+          persist-credentials: false
+          sparse-checkout: |
+            src/main/java/dev/oreslang
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: atto-lang/atto-source.graal
+          ref: 18d8b078417c02a9d6b598af4ad8ab22d54236a5
+          path: deps/atto-source.graal
+          persist-credentials: false
+          sparse-checkout: |
+            src/main/java/dev/oreslang
+      - name: Exercise the optimizing JVM and both Native Images
+        run: sh tests/counter/verify-modes.sh
   recovery:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -95,7 +143,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.java
-          ref: 4a18853c8723b3800aeb184c88e4abd0af845665
+          ref: 8ef545edff3f4fec6e5872f8f54728e6f420af9c
           path: deps/atto-source.java
           persist-credentials: false
           sparse-checkout: |
@@ -103,7 +151,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: atto-lang/atto-source.graal
-          ref: 3285ed48469933cf3326a770785528831ea0fb29
+          ref: 18d8b078417c02a9d6b598af4ad8ab22d54236a5
           path: deps/atto-source.graal
           persist-credentials: false
           sparse-checkout: |
@@ -185,6 +233,7 @@ jobs:
           dotnet publish compiler/Ores.Net.Compiler/Ores.Net.Compiler.csproj -c Release -r linux-x64 -o "$RUNNER_TEMP/net-compiler" -warnaserror
           export ATTO_NET_COMPILER="$RUNNER_TEMP/net-compiler/oresnet"
           bash verification/assert-linux-native-release.sh "$ATTO_NET_COMPILER"
+          node verification/durable_counter_worker_nativeaot.mjs
           src="$GITHUB_WORKSPACE/tests/counter"
           build="$RUNNER_TEMP/net-src"
           mkdir "$build"
@@ -203,6 +252,7 @@ jobs:
       - name: Exercise eight independent Counter workers
         run: |
           set -euo pipefail
+          export ATTO_NET_COMPILER="$RUNNER_TEMP/net-compiler/oresnet"
           export ATTO_NET_WORKER="$RUNNER_TEMP/net-guest/net-turn"
           export ATTO_REQUIRE_EIGHT_GUESTS=1
           export ATTO_GRAAL_ROOT="$PWD/deps/atto-source.graal"

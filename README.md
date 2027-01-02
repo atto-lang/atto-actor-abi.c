@@ -77,7 +77,7 @@ their unusable dependents drop out. Missing required features fail with an
 empty output. Pass the selected mask as the host ceiling during validation.
 Callers supply separate input and output objects.
 
-The recovery job pins six public source revisions in .github/workflows/abi.yml.
+The recovery job pins eight compiler revisions and two C hosts in [abi.yml](.github/workflows/abi.yml).
 With those checkouts, run the following commands on Linux with Node 24.24,
 C17, C++20, JDK 21 and Clang or x86-64 libLLVM 19.
 
@@ -115,8 +115,8 @@ sides of claim commit. Reusing the old JS artifact cannot revive its old owner.
 | Returning JS after checking all 400 receipts | 401 |
 
 To exercise an additional trusted worker, set ATTO_NET_WORKER to the absolute
-path of the verified native binary produced by the .NET Counter test using
-ATTO_NET_WORKER_OUT. This adds a transfer to that worker at 402 and back to JS
+path of the `net-turn` binary built from the two .NET compiler outputs and
+[NetTurn.cs](tests/counter/NetTurn.cs) by the recovery workflow. This adds a transfer to that worker at 402 and back to JS
 at 403. The harness checks bytes and behavior. It cannot attest that a supplied
 binary came from NativeAOT. Record compiler and artifact provenance separately.
 
@@ -149,8 +149,7 @@ Pass the Rust checkout as the fourth argument to run the additional stage.
 sh tests/counter/run.sh "$d/atto-source.js" "$d/atto-source.llvm" "$d/atto-source.java" "$d/atto-source.rs"
 ```
 
-Use Cargo with the pinned public compiler revision from
-[atto-source.rs#566](https://github.com/atto-lang/atto-source.rs/pull/566).
+Use Cargo with the `rs` revision from [compilers.json](tests/counter/compilers.json).
 The compiler emits the single-count Wasm transition. The Node adapter checks
 its descriptor and the two-field checkpoint and preserves the second field.
 With the standard three-backend prefix, Wasm commits request 402 and the
@@ -201,89 +200,104 @@ The fixture assumes one trusted ledger with globally unique transfer IDs
 within that ledger. It exercises at-least-once delivery and idempotent
 local effects on one host. It does not implement Proxy routing or consensus.
 
-### Seven-guest recovery and checkpoint interoperability
+### Eight-guest recovery and checkpoint interoperability
 
-The recovery job pins JS, LLVM, JVM, .NET NativeAOT, Rust/Wasm, Forge and
-Cranelift. Set `ATTO_REQUIRE_SEVEN_GUESTS=1` for the four-checkout command,
-with absolute paths to `ATTO_NET_WORKER`, `FORGE_SCALAR` and
-`ATTO_CRANELIFT_COMPILER`. For the three-checkout command, use
-`ATTO_NATIVE_PAIR=1` and the two native compiler paths to add just Forge
-and Cranelift to JS, LLVM and JVM. For a four-compiler run with Forge as
-the only additional native guest, set `ATTO_FORGE_ONLY=1` and
-`FORGE_SCALAR` with three checkouts. That profile checks 16 ordered pairs,
-kills the Forge owner after commit 402 and returns to JS for replay and
-commit 403. Requiring seven guests always enables the Cranelift worker.
-The original shorter profiles remain
-available. The workflow pins are in .github/workflows/abi.yml.
+The full job exercises eight compiler repositories. Java runs generated
+bytecode from a standalone JAR. Graal constructs a Truffle call target
+from the guarded source on a separate class path, with no Java transition
+class. The recovery test requires the interpreter-only Truffle runtime.
 
-Each additional native compiler emits a transition and codec from the
-adapted Counter and Checkpoint inputs. The same C driver links against each compiler's
-output. The parity test compares all workers to independently encoded
-ATTOST01 frames, including invalid field tags and schema IDs with valid
-checksums. It checks 65 cases per worker and every ordered producer/consumer
-pair, including self-reads. The seven-guest profile requires 49 pairs.
+| Worker | Committed requests in the full job |
+| --- | --- |
+| JS, including the schema change | 1–200 |
+| LLVM, including death after commit 201 | 201–300 |
+| JS | 301 |
+| Java | 302–399 |
+| Graal, killed after commit and before reply | 400 |
+| JS, after replaying receipts 1–400 | 401 |
+| .NET NativeAOT, then JS | 402–403 |
+| Rust-emitted Wasm, then JS | 404–405 |
+| Forge, killed after commit and before reply | 406 |
+| Cranelift, after replaying 406 | 407 |
+| JS, after replaying 407 | 408 |
 
-The full recovery test first checks the five-guest prefix through request
-405. Forge commits 406 and is killed before replying. Cranelift replays 406
-and commits 407. JS replays 407 and commits 408. Checks cover stale
-activations, the second field, all receipts and all outbox entries.
-This is a test of the restricted Counter profile. Hosts still supply the
-storage and transaction logic.
+Graal replays 399, refuses a conflicting retry and commits 400. The
+previous Java owner loses authority even to read a receipt. The broker
+checks the epoch, generation, digest, second field, receipts and outbox.
+
+To reproduce the full run, follow [the recovery job](.github/workflows/abi.yml)
+to build the native workers. Use absolute paths for `ATTO_NET_COMPILER`,
+`ATTO_NET_WORKER`, `FORGE_SCALAR` and `ATTO_CRANELIFT_COMPILER`. With
+GraalVM JDK 25, Maven and the pinned checkouts, run
+
+```sh
+d="$PWD/deps"
+export ATTO_REQUIRE_EIGHT_GUESTS=1 ATTO_GRAAL_ROOT="$d/atto-source.graal"
+sh tests/counter/run.sh "$d/atto-source.js" "$d/atto-source.llvm" "$d/atto-source.java" "$d/atto-source.rs"
+```
+
+The `all` profile requires 65 independently encoded ATTOST01 cases per
+worker (520 results) and 64 directed exchanges including self-reads.
+Negative frames include invalid field tags and schema IDs with recomputed
+checksums. Each producer's output must match the expected bytes before the
+consumer runs. The JSON report includes modes, artifact hashes and the
+broker source hash. Recovery and checkpoint exchange are separate checks.
+
+Use `ATTO_REQUIRE_SEVEN_GUESTS=1` without the Graal root for the previous
+seven-worker run. For JS, LLVM, Java and Forge only, use the three-checkout
+command with `ATTO_FORGE_ONLY=1` and `FORGE_SCALAR`. This checks 260 frames,
+16 directed exchanges and 403 commits. Partial profiles cannot qualify
+missing workers.
+
+Run `sh tests/counter/verify-modes.sh` separately with both compiler
+checkouts under `deps`. It checks the optimizing Truffle JVM runtime and
+builds direct and interpreter-only Truffle Native Images. Each must pass
+three valid and 49 invalid frames. The runtime type alone cannot establish
+that a call target was optimized. A native executable containing a Truffle
+interpreter cannot certify sealed, fully AOT guest execution.
 
 ### Source contract and library layers
 
-The guarded Counter uses runtime-managed durability, inline mutable state,
-an explicit write effect and one synchronous critical-write callback.
-The two-field checkpoint adds an initialized limit. The target syntax follows
-[actor persistence](https://github.com/atto-lang/atto-spec/blob/a37ca67490aa21c9ea5ccad0811dcfed49fb30c8/language/actor-persistence-v1.md)
-and [guarded actor state](https://github.com/atto-lang/atto-spec/blob/a37ca67490aa21c9ea5ccad0811dcfed49fb30c8/language/actor-attached-state-and-lifecycle-v1.md).
-The [platform registry](https://github.com/atto-lang/atto-platform-conformance/blob/6b01dac72960acd2431a21ccf738a595c20fff77/contracts/actor-attached-state-v1.json)
-also requires direct field access, mutation under a read guard, escaping
-state and suspension inside a guard to fail compilation.
+[Broker.atto](tests/counter/Broker.atto) is byte-identical to the pinned
+[platform broker fixture](https://github.com/atto-lang/atto-platform-conformance/blob/d0aae7c2d9245264738730b578eb057f4f9a036c/fixtures/actors/persistence/durable_counter_broker_v1.atto).
+The broker profile has one guarded increment. All eight compilers must reject
+the ten source mutations in [denials.mjs](tests/counter/denials.mjs),
+including direct state access and writing through a read guard. A crash,
+timeout, missing diagnostic or published guest fails the test.
+The two-field checkpoint has its own schema. The harness reads literal
+fixtures and never rewrites a handler to access private storage.
 
-The pinned scalar emitters still expect older input. Only the two exact
-fixtures pass [the test adapter](tests/counter/adapter.mjs). It supplies
-private scalar inputs to JS, LLVM, Java, Forge, Cranelift and Rust/Wasm.
-The .NET worker is supplied separately. The broker serializes the turn.
-Frame tests exercise checkpoint interchange and arithmetic. Direct
-guarded-source acceptance, negative compiler diagnostics, actor scheduling
-and full guest AOT remain unverified. The Node and JVM harnesses cannot
-certify the platform's JIT-disabled deployment requirement.
+[Counter.atto](tests/counter/Counter.atto) additionally checks inline
+initialized state, an explicit write effect and a synchronous guarded
+`set` against [durable actors](https://github.com/atto-lang/atto-spec/blob/75b0328df56148b81bc1b3952dad79d97272622f/spec/22-persistent-actors-and-storage.md)
+and [guarded state](https://github.com/atto-lang/atto-spec/blob/75b0328df56148b81bc1b3952dad79d97272622f/language/actor-attached-state-and-lifecycle-v1.md).
+Java compares emitted source. Graal compares call targets on boundary inputs.
+This second spelling is qualified here only for Java and Graal. The
+restricted broker test does not exercise general actor scheduling.
 
-CI runs the pinned [shared library audit](https://github.com/atto-lang/atto-common-source/blob/62e56dff9f4d93e5fc30b145763f19939f8624b7/docs/FREESTANDING_LIBRARY_LAYERS.md)
-and checks the pure ledger policy against core restrictions. Actor declarations
-belong to the actor platform and are excluded from all three library layers. Core permits no
-allocator or OS dependency. Alloc requires an explicit allocator and
-cannot depend on std. Hosted storage, process control and transport stay
-in the harness and require target capabilities in a std implementation.
-The C object check rejects undefined symbols on the CI host. These checks
-provide structural evidence only. They do not establish adoption of shared
-modules by a compiler or freestanding guest linkage.
+The [shared library rules](https://github.com/atto-lang/atto-common-source/blob/969ce2699bd4f6e24901e18c56b4b85bca3e6984/contracts/library-layers-v1.json)
+define four profiles. Core is allocation-free. Alloc adds explicit allocator
+access. Hosted std and actor separately depend on core and alloc. Deployment
+and code image leases belong to actor, routing arithmetic to core, and the
+broker owns storage and process control. CI checks actual imports, capabilities,
+deployment vectors, lease interleavings, five faulty variants and the shared
+Z3 obligations. Those models do not attest runtime unloading or execution
+of the shared modules on every backend.
 
 ### Scope across atto-source.* repositories
 
-| Repository suffix | Durable Counter test coverage |
+| Repository suffix | Durable Counter coverage |
 | --- | --- |
-| js, llvm, java, net, rs, forge, cranelift | Required in the full job. An unexecuted job is pending. |
-| atto, c, hdl, realtime, rust, wasmtime | No qualified adapter in this harness. |
-| compcert, gcc, haskell, lean, mlir, ocaml, qbe, zig | Scaffold repositories. Unsupported compilation is not a passing actor test. |
-| mini | Actors excluded by the Mini target contract. |
+| js, llvm, java, graal, net, rs, forge, cranelift | Required by the full job |
+| atto, c, hdl, realtime, rust, wasmtime | No qualified worker in this harness |
+| compcert, gcc, haskell, lean, mlir, ocaml, qbe, zig | Scaffolds without a qualifying test |
+| mini | Actors excluded by the target contract |
 
 [compilers.json](tests/counter/compilers.json) records the inventory and
-required revisions. Run `node --test tests/counter/coverage.test.mjs` to
-check it against the workflow. Set `ATTO_COUNTER_DEPS` to the directory
-containing the seven Git checkouts to check their HEADs as well.
-
-The frame test emits JSON after validating every result, including the
-intermediate checkpoint for each directed pair. The `all` profile requires
-455 frame results and 49 pairs. With four source paths and
-`ATTO_FORGE_ONLY=1`, the `wasm` profile exercises JS, LLVM, Java, Forge
-and rs (325 results and 25 pairs). This narrower run leaves .NET and
-Cranelift pending. Frame coverage and WAL recovery are separate checks.
-
-The rs compiler emits Wasm here. The independent rust compiler and wasmtime
-runtime require separate evidence. The former atto-source.wasm repository
-now resolves to atto-runtime.wasm.
+pins. Run `node --test tests/counter/coverage.test.mjs` to compare it with
+the workflow. Set `ATTO_COUNTER_DEPS` to the directory containing all eight
+Git checkouts to verify their revisions. The rs compiler emits Wasm here.
+The rust compiler and wasmtime runtime require separate evidence.
 
 ### Delayed worker replies during a ledger handoff
 
